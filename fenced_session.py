@@ -94,6 +94,36 @@ class MirroredSession:
         return guarded
 
 
+    def stable_api(self, stream, transport):
+        """Strict reference path; legacy api remains for prior isolated fixtures.
+        Uses actual persisted alert/manual intent; no read/poll or admin fallback.
+        """
+        if stream not in ('alert','manual'):
+            raise VaultError('Invalid stream')
+        def guarded(method,payload=None,timeout=25):
+            try:
+                with self._lock:
+                    self._check()
+                    if self.stop_requested():
+                        raise VaultError('Session stopping')
+                    frozen = _payload(method,payload)
+                    operation = self.store.begin_logical(self.lease,stream,method,frozen,self.root,self._anchors)
+                self.store.gate(self.lease,operation,method,frozen)
+                self.store.verify_exposed(self.lease,operation,method,frozen)
+                with self._lock:
+                    self._check()
+                    if self.stop_requested():
+                        raise VaultError('Session stopping before transport')
+                result=transport(method,frozen)
+                self.store.acknowledge(self.lease,operation,result)
+                return result
+            except Exception:
+                with self._lock:
+                    self._fail()
+                raise
+        return guarded
+
+
 class MirroredCheckpoint:
     def __init__(self,session,name):
         self.session,self.name = session,name

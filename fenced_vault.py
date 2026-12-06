@@ -263,6 +263,8 @@ class FencedVault:
         with self._tx() as db:
             old,head = self._read(db)
             self._owner(head,lease)
+            if any(row.get('identity') for row in head['journal'].values()):
+                raise VaultError('Legacy transport forbidden after logical journal activation')
             if operation in head['journal'] or len(head['journal']) >= MAX_JOURNAL:
                 raise VaultError('Duplicate or full transport journal; no eviction')
             if method == 'editMessageText' and not any(
@@ -272,6 +274,32 @@ class FencedVault:
                 raise VaultError('Edit requires an acknowledged send in this epoch and destination')
             head['journal'][operation] = dict(epoch=lease.epoch,method=method,payload=payload,status='intent',receipts=[])
             return self._write(db,old,head,valid_until=head['owner']['expires_at'])
+
+    def begin_logical(self, lease, stream, method, payload, root, previous):
+        """Atomically bind the identity to the authenticated mirrored state."""
+        from operation_identity import resolve, operation_id, reject_overlap
+        payload = _payload(method,payload)
+        root = self._outside(root)
+        with self._tx() as db:
+            old,head = self._read(db)
+            self._owner(head,lease)
+            if head['owner']['root'] != str(root) or previous != head['anchors'] or _anchors(root) != previous:
+                raise VaultError('Logical intent checkpoint mismatch')
+            checkpoints = {n:latest(root/n)[1] for n in NAMES[::2]}
+            identity = resolve(stream,method,payload,checkpoints,head['journal'])
+            operation = operation_id(self.scope,identity)
+            if operation in head['journal'] or len(head['journal']) >= MAX_JOURNAL:
+                raise VaultError('Duplicate or full logical journal')
+            reject_overlap(identity,head['journal'])
+            # A legacy alert/confirmation may not have a recoverable identity.
+            # Refuse strict traffic rather than guessing which episode it was.
+            if any(not row.get('identity') for row in head['journal'].values()):
+                raise VaultError('Legacy journal requires migration review')
+            if _anchors(root) != previous:
+                raise VaultError('Checkpoint changed during logical intent')
+            head['journal'][operation] = dict(epoch=lease.epoch,method=method,payload=payload,status='intent',receipts=[],identity=identity)
+            self._write(db,old,head,valid_until=head['owner']['expires_at'])
+        return operation
 
     def gate(self, lease, operation, method, payload):
         with self._tx() as db:
@@ -342,6 +370,10 @@ class FencedVault:
             blob = seal(root,self.snapshot_key,self.scope+'/f3',revision)
             if _anchors(root) != anchors:
                 raise VaultError('Checkpoint changed during mirror')
+            from operation_identity import mark_settled
+            mark_settled(head['journal'],{n:latest(root/n)[1] for n in NAMES[::2]},anchors)
+            if _anchors(root) != anchors:
+                raise VaultError('Checkpoint changed during receipt matching')
             head.update(snapshot_revision=revision,snapshot=base64.b64encode(blob).decode('ascii'),anchors=anchors)
             return self._write(db,old,head,valid_until=head['owner']['expires_at'])
 
@@ -389,6 +421,43 @@ class FencedVault:
             head['owner'] = None
             return self._write(db,old,head)
 
+    def reconcile_expired(self, expected, *, termination_reviewed=False):
+        """Explicit offline retirement of a fully acknowledged logical epoch.
+
+        No supplied or fabricated receipts, no automatic takeover. The trusted
+        operator must independently establish process termination; declaration
+        is not proof. Any unmatchable record or uncertainty blocks transaction.
+        """
+        from operation_identity import reconcile_acknowledged, mark_settled
+        from state_store import save_checkpoint
+        if not isinstance(expected,Receipt) or termination_reviewed is not True:
+            raise VaultError('Pinned receipt and termination review required')
+        with self._tx() as db:
+            old,head = self._read(db)
+            owner = head['owner']
+            if old != expected or owner is None or self._now(head) < owner['expires_at']:
+                raise VaultError('Owner not confirmed expired')
+            with tempfile.TemporaryDirectory() as d:
+                root = Path(d)
+                restore(root,base64.b64decode(head['snapshot'],validate=True),self.snapshot_key,self.scope+'/f3',head['snapshot_revision'])
+                if _anchors(root) != head['anchors']:
+                    raise VaultError('Mirrored anchors mismatch')
+                checkpoints = {n:latest(root/n)[1] for n in NAMES[::2]}
+                before = canonical(checkpoints)
+                if not any(row['epoch']==head['epoch'] for row in head['journal'].values()):
+                    raise VaultError('Use explicit empty-epoch retirement')
+                reconcile_acknowledged(self.scope,head['journal'],head['epoch'],checkpoints)
+                if canonical(checkpoints) != before:
+                    for name,state in checkpoints.items():
+                        if canonical(state) != canonical(latest(root/name)[1]):
+                            save_checkpoint(root/name,state)
+                revision=old.revision+1
+                anchors=_anchors(root)
+                mark_settled(head['journal'],checkpoints,anchors)
+                blob=seal(root,self.snapshot_key,self.scope+'/f3',revision)
+                head.update(snapshot_revision=revision,snapshot=base64.b64encode(blob).decode('ascii'),anchors=anchors,owner=None)
+                return self._write(db,old,head)
+
     def release(self, root, lease, expected, *, reviewed_operations):
         """Explicit quiescent release only; review declaration is NOT proof of
         scanner/Telegram reconciliation. No automatic abandoned-owner release.
@@ -407,6 +476,15 @@ class FencedVault:
                     raise VaultError('Unresolved or unreviewed transport evidence')
                 anchors = _anchors(root)
                 _progress(anchors,head['anchors'])
+                if any(v.get('identity') for v in own.values()):
+                    from operation_identity import reconcile_acknowledged
+                    if anchors != head['anchors']:
+                        raise VaultError('Logical release requires exact mirrored checkpoint')
+                    checkpoints={n:latest(root/n)[1] for n in NAMES[::2]}
+                    before=canonical(checkpoints)
+                    reconcile_acknowledged(self.scope,head['journal'],lease.epoch,checkpoints)
+                    if canonical(checkpoints)!=before:
+                        raise VaultError('Logical receipts require explicit recovery reconciliation')
                 revision = old.revision+1
                 blob = seal(root,self.snapshot_key,self.scope+'/f3',revision)
                 expiry = head['owner']['expires_at']
