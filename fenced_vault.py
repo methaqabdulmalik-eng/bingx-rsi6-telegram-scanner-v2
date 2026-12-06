@@ -233,7 +233,7 @@ class FencedVault:
                 old, head = self._read(db)
                 if old != expected or head['owner'] is not None:
                     raise VaultError('Stale head or unresolved owner; takeover forbidden')
-                if any(r['status']!='acknowledged' for r in head['journal'].values()):
+                if any(r['status'] not in ('acknowledged','retired_rejection') for r in head['journal'].values()):
                     raise VaultError('Unresolved transport evidence')
                 now = self._now(head)
                 head['epoch'] += 1
@@ -288,6 +288,10 @@ class FencedVault:
                 raise VaultError('Logical intent checkpoint mismatch')
             checkpoints = {n:latest(root/n)[1] for n in NAMES[::2]}
             identity = resolve(stream,method,payload,checkpoints,head['journal'])
+            blocked=checkpoints[NAMES[0]].get('signal_quarantine',{}).get('blocked',{})
+            if ((identity['kind']=='alert' and identity['key'] in blocked)
+                    or (identity['kind']=='edit' and head['journal'][identity['parent']]['identity']['key'] in blocked)):
+                raise VaultError('Quarantined logical operation requires review')
             operation = operation_id(self.scope,identity)
             existing = head['journal'].get(operation)
             name = NAMES[0] if stream == 'alert' else NAMES[2]
@@ -371,6 +375,7 @@ class FencedVault:
             row = head['journal'].get(operation)
             if row is None or row['epoch'] != lease.epoch or row['status'] != 'exposed' or row['method'] != method or canonical(row['payload']) != canonical(_payload(method,payload)):
                 raise VaultError('Exposed operation no longer verified')
+            self._owner(head,lease)
 
     def acknowledge(self, lease, operation, result):
         with self._tx() as db:
@@ -463,6 +468,7 @@ class FencedVault:
                 raise VaultError('Receiver fence rejected')
             if proof is not None and latest(root/NAMES[2])[1]['manual'].get('receiver_batch')!=proof:
                 raise VaultError('Offset proof not independently mirrored')
+            self._owner(head,lease)
 
     def recovery_evidence(self, expected):
         """Read exact pinned snapshot and journal; never create a runnable workspace."""
@@ -533,6 +539,36 @@ class FencedVault:
                 revision=old.revision+1
                 anchors=_anchors(root)
                 mark_settled(head['journal'],checkpoints,anchors)
+                blob=seal(root,self.snapshot_key,self.scope+'/f3',revision)
+                head.update(snapshot_revision=revision,snapshot=base64.b64encode(blob).decode('ascii'),anchors=anchors,owner=None)
+                return self._write(db,old,head)
+
+    def retire_rejected_epoch(self, expected, *, termination_reviewed=False, cancel_confirmed=False):
+        """Reference-only explicit cancellation, never cross-epoch retry.
+        The existing process must be independently stopped by the operator.
+        Mixed acknowledged/rejected, ambiguous and legacy epochs remain blocked.
+        """
+        from recovery_closure import retire_rejections
+        from state_store import save_checkpoint
+        if not isinstance(expected,Receipt) or termination_reviewed is not True or cancel_confirmed is not True:
+            raise VaultError('Exact pin and explicit termination/cancellation review required')
+        with self._tx() as db:
+            old,head=self._read(db)
+            owner=head['owner']
+            if old!=expected or owner is None or self._now(head)<owner['expires_at']:
+                raise VaultError('Owner not confirmed expired')
+            with tempfile.TemporaryDirectory() as d:
+                root=Path(d)
+                restore(root,base64.b64decode(head['snapshot'],validate=True),self.snapshot_key,self.scope+'/f3',head['snapshot_revision'])
+                if _anchors(root)!=head['anchors']:
+                    raise VaultError('Mirrored anchors mismatch')
+                checkpoints={n:latest(root/n)[1] for n in NAMES[::2]}
+                retire_rejections(self.scope,head['journal'],head['epoch'],checkpoints)
+                for name,state in checkpoints.items():
+                    if canonical(state)!=canonical(latest(root/name)[1]):
+                        save_checkpoint(root/name,state)
+                revision=old.revision+1
+                anchors=_anchors(root)
                 blob=seal(root,self.snapshot_key,self.scope+'/f3',revision)
                 head.update(snapshot_revision=revision,snapshot=base64.b64encode(blob).decode('ascii'),anchors=anchors,owner=None)
                 return self._write(db,old,head)

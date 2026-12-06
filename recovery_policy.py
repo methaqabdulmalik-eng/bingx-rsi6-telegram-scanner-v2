@@ -53,6 +53,8 @@ class FreshnessPolicy:
     def preflight(self, pending, state):
         # Hold the entire session, preserving the FIFO and delivery evidence.
         # No neutral/reversal can silently retire old pending delivery evidence.
+        if state.get("signal_quarantine"):
+            raise FreshnessError("Quarantine requires explicit isolated runtime or review")
         for entry in pending:
             self.check(entry['snapshot'], entry['session'])
         for record in state.get('deliveries', {}).values():

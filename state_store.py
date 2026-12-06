@@ -40,6 +40,9 @@ def validated(data):
         if 'manual' in result:
             raise StateRecoveryError('Signal outbox cannot belong to manual state')
         validate_outbox(result['signal_outbox'])
+    if 'signal_quarantine' in result:
+        from recovery_closure import validate_quarantine
+        validate_quarantine(result)
     if 'deliveries' in result:
         normalize_records(result['deliveries'])
     if 'scan_priority' in result:

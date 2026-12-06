@@ -16,7 +16,7 @@ class RetryDeferred(VaultError):
         self.seconds=seconds
 
 
-def retry_api(session, stream, transport, rejected_type):
+def retry_api(session, stream, transport, rejected_type, *, freshness_policy=None):
     """Strict logical operation adapter preserving confirmed rejection semantics.
 
     Transport must be the trusted injected fake or a future audited classifier.
@@ -24,6 +24,9 @@ def retry_api(session, stream, transport, rejected_type):
     """
     if stream not in ('alert','manual'):
         raise VaultError('Invalid stream')
+    policy=FreshnessPolicy() if freshness_policy is None else freshness_policy
+    if not isinstance(policy,FreshnessPolicy):
+        raise VaultError('Invalid freshness policy')
     def guarded(method,payload=None,timeout=25):
         try:
             with session._lock:
@@ -44,7 +47,10 @@ def retry_api(session, stream, transport, rejected_type):
                              if r['destinations'].get(str(frozen['chat_id']),{}).get('status')=='in_flight'
                              and alert_text(r)==frozen['text']]
                     if len(matches)!=1: raise VaultError('Alert intent changed before transport')
-                    FreshnessPolicy().check(matches[0]['snapshot'],matches[0]['session'])
+                    policy.check(matches[0]['snapshot'],matches[0]['session'])
+                # The final checkpoint/freshness verification itself can consume the lease.
+                session.store.verify_exposed(session.lease,op,method,frozen)
+                if session.stop_requested(): raise VaultError('Session stopping before transport')
         except RetryDeferred as exc:
             # Internal deferral: no request was made. Preserve caller's pending state.
             raise rejected_type(429,exc.seconds) from None
@@ -150,6 +156,12 @@ class FencedReceiver:
                                 payload['offset']=proof['next_offset']
                     self._permit=None # never reuse an old permit after error/empty/restart
                     started=self.clock()
+                    self._check(proof if 'offset' in payload else None)
+                    if 'offset' in payload:
+                        age=self.clock()-stamp
+                        if not math.isfinite(age) or not 0<=age<=60:
+                            payload.pop('offset')
+                    if self.session.stop_requested(): raise VaultError('Receiver stopping before poll')
             except Exception as exc:
                 with self.session._lock: self.session._fail()
                 raise VaultError('Receiver guard failed before poll') from exc
@@ -184,8 +196,15 @@ class IsolatedRuntime:
     Caller supplies synthetic transport and synthetic market fixtures, owns the
     workspace lock and uses shared stop events. No provider selection here.
     """
-    def __init__(self,session,transport,rejected_type):
+    def __init__(self,session,transport,rejected_type,*,isolate_stale=False):
+        if type(isolate_stale) is not bool: raise ValueError('Explicit isolation flag required')
+        self.isolate_stale=isolate_stale
         self.session=session
+        self._transport,self._rejected_type=transport,rejected_type
         self.alert_api=retry_api(session,'alert',transport,rejected_type)
         self.manual_api=retry_api(session,'manual',transport,rejected_type)
         self.receiver=FencedReceiver(session,transport)
+
+    def bind_freshness(self, policy):
+        """Bind the same configured scanner policy before starting the harness."""
+        self.alert_api=retry_api(self.session,'alert',self._transport,self._rejected_type,freshness_policy=policy)

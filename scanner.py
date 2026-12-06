@@ -760,6 +760,8 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None, *, 
     if timeframe not in TIMEFRAMES or symbol.upper() == "RATS-USDT":
         return "excluded_by_policy"
     state_key = f"{symbol}|{timeframe}"
+    if state_key in state.get("signal_quarantine", {}).get("blocked", {}):
+        raise OutboxError("Quarantined pair cannot be dispatched without review")
     zones = state["zones"]
     records = state.setdefault("deliveries", {})
     direction, signal_label = get_signal(timeframe, item["rsi"])
@@ -872,7 +874,7 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None, *, 
     return "partial_delivery"
 
 
-def scan_cycle(state, *, priority=(), deadline=None, alert_api=None):
+def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_stale=False):
 
     cycle_started = time.monotonic()
 
@@ -884,13 +886,30 @@ def scan_cycle(state, *, priority=(), deadline=None, alert_api=None):
     outbox = _signal_outbox
     if outbox is None and OUTBOX_KEY in state:
         raise OutboxError("Durable outbox requires the verified session coordinator")
+    if isolate_stale:
+        if outbox is None or alert_api is None or _freshness_policy is None:
+            raise OutboxError("Quarantine requires explicit guarded durable runtime")
+        from recovery_closure import stale_records, quarantine_entry
+        if stale_records(state,_freshness_policy):
+            save_state(state)
+    elif state.get("signal_quarantine"):
+        raise OutboxError("Quarantine requires explicit review or isolated runtime")
     futures = []
-    def dispatch(snapshot, entry_id=None, entry_session=None):
+    def dispatch(snapshot, entry_id=None, entry_session=None, serialized_entry=None):
         if session_stopping() or (deadline is not None and time.monotonic() >= deadline):
             return "shutdown_deferred"
         try:
             if outbox is not None and outbox.failed:
                 raise OutboxError("Outbox failed; no further dispatch")
+            if entry_id is not None and isolate_stale:
+                # Fetch the exact immutable serialized FIFO head, not restored fields.
+                head=serialized_entry
+                if head is None or head['id']!=entry_id:
+                    raise OutboxError("Quarantine FIFO head mismatch")
+                if quarantine_entry(state,head,_freshness_policy):
+                    outbox.complete(entry_id,state)
+                    _metrics.add("outbox_quarantined")
+                    return "quarantined"
             if entry_id is not None and _freshness_policy is not None:
                 _freshness_policy.check(snapshot, entry_session)
             api_args = {"alert_api": alert_api} if alert_api is not None else {}
@@ -923,7 +942,7 @@ def scan_cycle(state, *, priority=(), deadline=None, alert_api=None):
         def submit_entry(entry):
             snapshot = restore_observation(entry)
             pair = (snapshot["symbol"], snapshot["timeframe"])
-            futures.append((pair, delivery.submit(dispatch, snapshot, entry["id"], entry["session"])))
+            futures.append((pair, delivery.submit(dispatch, snapshot, entry["id"], entry["session"], entry)))
 
         if outbox is not None:
             # Replay in FIFO order even if the market endpoint is unavailable.
@@ -1083,7 +1102,9 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint, *, fenced
                 or _signal_outbox is None or _signal_outbox.checkpoint is not _alert_checkpoint
                 or _freshness_policy is None or type(max_cycles) is not int or not 1<=max_cycles<=100):
             raise ValueError("Isolated runtime requires mirrored guards and bounded cycles")
-        _freshness_policy.preflight(_signal_outbox.pending(), state)
+        fenced_runtime.bind_freshness(_freshness_policy)
+        if not getattr(fenced_runtime,"isolate_stale",False):
+            _freshness_policy.preflight(_signal_outbox.pending(), state)
     elif max_cycles is not None:
         raise ValueError("Cycle limit reserved for isolated runtime")
     run_seconds = max(
@@ -1133,7 +1154,7 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint, *, fenced
             try:
 
                 report = scan_cycle(state, priority=priority, deadline=stop_at,
-                                    **({"alert_api": fenced_runtime.alert_api} if fenced_runtime is not None else {}))
+                                    **({"alert_api": fenced_runtime.alert_api, **({"isolate_stale": True} if getattr(fenced_runtime,"isolate_stale",False) else {})} if fenced_runtime is not None else {}))
                 priority = report.next_priority
                 if report.stop_reason in ("shared_cooldown", "systemic_failures") or not report.results:
                     outage_streak += 1
