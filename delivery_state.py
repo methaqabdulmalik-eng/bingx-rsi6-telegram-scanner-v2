@@ -25,7 +25,7 @@ def restore_fields(record):
     return fields
 
 
-def normalize_records(records):
+def normalize_records(records, *, normalize=True):
     """Reject invalid delivery data rather than silently resending acknowledged alerts."""
     if not isinstance(records, dict):
         raise ValueError('Invalid P09 deliveries map')
@@ -47,7 +47,7 @@ def normalize_records(records):
                 raise ValueError('Invalid P09 destination status')
             if entry['status'] == 'acknowledged' and (type(entry.get('message_id')) is not int or entry['message_id'] <= 0):
                 raise ValueError('Invalid P09 acknowledged message ID')
-            if entry['status'] == 'in_flight':
+            if normalize and entry['status'] == 'in_flight':
                 # Process died with an outstanding request; its outcome is unknowable.
                 entry['status'] = 'uncertain'
             if 'retry_not_before' in entry and (type(entry['retry_not_before']) not in (float, int) or not math.isfinite(entry['retry_not_before'])):

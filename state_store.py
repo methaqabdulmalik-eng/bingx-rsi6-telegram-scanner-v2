@@ -29,12 +29,12 @@ def digest(generation, data):
     return hashlib.sha256(canonical({'generation': generation, 'state': data})).hexdigest()
 
 
-def validated(data):
+def _validate(data, *, normalize):
     if not isinstance(data, dict) or not isinstance(data.get('zones'), dict):
         raise StateRecoveryError('Invalid zones map')
     if any(not isinstance(k, str) or not k or v not in ('long', 'short') for k, v in data['zones'].items()):
         raise StateRecoveryError('Invalid zone entry')
-    result = copy.deepcopy(data)
+    result = copy.deepcopy(data) if normalize else data
     if 'signal_outbox' in result:
         from signal_outbox import validate_outbox
         if 'manual' in result:
@@ -44,12 +44,17 @@ def validated(data):
         from recovery_closure import validate_quarantine
         validate_quarantine(result)
     if 'deliveries' in result:
-        normalize_records(result['deliveries'])
+        normalize_records(result['deliveries'], normalize=normalize)
     if 'scan_priority' in result:
         priority = result['scan_priority']
         if not isinstance(priority, list) or any(not isinstance(p, (list, tuple)) or len(p) != 2 or not isinstance(p[0], str) or p[1] not in ('1h', '1d') for p in priority):
             raise StateRecoveryError('Invalid scan priority')
     return result
+
+
+def validated(data):
+    """Validate and return an independent, recovery-normalized copy."""
+    return _validate(data, normalize=True)
 
 
 def read_copy(path, *, legacy=False):
@@ -76,7 +81,9 @@ def read_copy(path, *, legacy=False):
             generation = metadata.get('generation')
             if type(generation) is not int or generation <= 0 or metadata.get('sha256') != digest(generation, raw):
                 raise StateRecoveryError('Checkpoint checksum mismatch')
-        validated(raw)
+        # The decoded JSON is fresh and private. Validate without cloning or
+        # normalizing it; on-disk in-flight evidence must remain exact.
+        _validate(raw, normalize=False)
         return generation, raw
     except (ValueError, TypeError, KeyError, OverflowError, OSError) as exc:
         raise StateRecoveryError(f'Unreadable checkpoint: {path.name}') from exc
