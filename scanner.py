@@ -19,8 +19,9 @@ from candle_history import fetch_history, launch_metadata
 from market_data import MarketDataError, eligible_contracts, validate_klines, number, integer, MIN_EPOCH_MS
 from rsi_engine import calculate_rsi as wilder_rsi
 from message_formatter import build_message, volume_text as format_volume_snapshot
-from delivery_state import new_record, restore_fields
+from delivery_state import new_record, restore_fields, SESSION_ID
 from signal_outbox import DurableOutbox, OutboxError, restore_observation, KEY as OUTBOX_KEY
+from recovery_policy import FreshnessPolicy, FreshnessError
 from state_store import load_checkpoint, save_checkpoint, SessionCheckpoint, session_lock, StateRecoveryError
 from manual_publisher import ManualPublisher
 from receiver_supervisor import ReceiverSupervisor, ReceiverOutcome, ReceiverFailure
@@ -102,6 +103,7 @@ _metrics = SessionMetrics()
 _contract_launch_snapshot = ({}, 0)
 _alert_checkpoint = None
 _signal_outbox = None
+_freshness_policy = None
 _session_publisher = None
 _receiver_start_lock = threading.Lock()
 _active_receiver = None
@@ -484,6 +486,14 @@ def send_telegram_alert(
         # Persist intent before crossing the network. If this save fails, do not send.
         if on_delivery:
             on_delivery(destination, "in_flight")
+        if _freshness_policy is not None:
+            try:
+                _freshness_policy.check({**fields, "detected_monotonic": detected_monotonic}, SESSION_ID)
+            except FreshnessError:
+                # Intent was persisted but no transport began. Preserve pending safely.
+                if on_delivery:
+                    on_delivery(destination, "pending")
+                raise
         _metrics.add("alert_attempt_" + role)
         try:
             result = telegram_api_request("sendMessage", {
@@ -802,6 +812,8 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None):
         return "delivery_uncertain" if any(e["status"] in ("uncertain", "in_flight") for e in entries.values()) else "retry_deferred"
 
     def update(destination, status, *, message_id=None, retry_after=0):
+        if status == "in_flight" and _freshness_policy is not None:
+            _freshness_policy.check(record["snapshot"], record["session"])
         entry = {"status": status}
         if message_id is not None:
             entry["message_id"] = message_id
@@ -819,6 +831,8 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None):
 
     try:
         send_telegram_alert(**fields, destinations=targets, on_delivery=update)
+    except FreshnessError:
+        raise
     except Exception as exc:
         # A local save error or unexpected interruption leaves in_flight blocked.
         # Keep any receipts already obtained in memory and save again at cycle end.
@@ -853,12 +867,14 @@ def scan_cycle(state, *, priority=(), deadline=None):
     if outbox is None and OUTBOX_KEY in state:
         raise OutboxError("Durable outbox requires the verified session coordinator")
     futures = []
-    def dispatch(snapshot, entry_id=None):
+    def dispatch(snapshot, entry_id=None, entry_session=None):
         if session_stopping() or (deadline is not None and time.monotonic() >= deadline):
             return "shutdown_deferred"
         try:
             if outbox is not None and outbox.failed:
                 raise OutboxError("Outbox failed; no further dispatch")
+            if entry_id is not None and _freshness_policy is not None:
+                _freshness_policy.check(snapshot, entry_session)
             result = process_scan_result(state, snapshot, {}, None) if entry_id is not None else process_scan_result(state, snapshot, ticker_map, ticker_requested_mono)
             if entry_id is not None:
                 if outbox.failed:
@@ -888,7 +904,7 @@ def scan_cycle(state, *, priority=(), deadline=None):
         def submit_entry(entry):
             snapshot = restore_observation(entry)
             pair = (snapshot["symbol"], snapshot["timeframe"])
-            futures.append((pair, delivery.submit(dispatch, snapshot, entry["id"])))
+            futures.append((pair, delivery.submit(dispatch, snapshot, entry["id"], entry["session"])))
 
         if outbox is not None:
             # Replay in FIFO order even if the market endpoint is unavailable.
@@ -995,7 +1011,7 @@ def session_stopping():
 
 
 def main():
-    global _alert_checkpoint, _session_publisher, _signal_outbox
+    global _alert_checkpoint, _session_publisher, _signal_outbox, _freshness_policy
 
     try:
         run_minutes = int(os.getenv("RUN_MINUTES", "345"))
@@ -1027,10 +1043,13 @@ def main():
             if "manual" in state:
                 raise StateRecoveryError("Unexpected manual data in alert checkpoint")
             _signal_outbox = DurableOutbox(_alert_checkpoint, state)
+            _freshness_policy = FreshnessPolicy()
+            _freshness_policy.preflight(_signal_outbox.pending(), state)
             _run_session(run_minutes, pause_seconds, state, manual_checkpoint)
             if cloud_context is not None:
                 mark_scanner_complete(STATE_FILE.parent, cloud_key, cloud_context)
         finally:
+            _freshness_policy = None
             _signal_outbox = None
             _alert_checkpoint = None
             _session_publisher = None
