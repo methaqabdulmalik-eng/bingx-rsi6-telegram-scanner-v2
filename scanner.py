@@ -936,6 +936,15 @@ def main():
     if STATE_FILE.parent.resolve() != MANUAL_STATE_FILE.parent.resolve():
         raise StateRecoveryError("Both checkpoints must share the session workspace")
     with session_lock(STATE_FILE.parent / ".scanner-session.lock"):
+        # Cloud execution is permitted only from this run's exact verified
+        # handoff. Local direct use retains its existing strict checkpoint gate.
+        cloud_context = None
+        if os.getenv("GITHUB_ACTIONS") == "true" or os.getenv("SCANNER_CLOUD_HANDOFF") == "true":
+            from cloud_continuity import Context, verify_start, mark_scanner_complete
+            from session_state import key_from_env
+            cloud_context = Context.from_env(os.environ)
+            cloud_key = key_from_env(os.getenv("STATE_ENCRYPTION_KEY"))
+            verify_start(STATE_FILE.parent, cloud_key, cloud_context)
         try:
             _alert_checkpoint = SessionCheckpoint(STATE_FILE)
             manual_checkpoint = SessionCheckpoint(MANUAL_STATE_FILE)
@@ -943,6 +952,8 @@ def main():
             if "manual" in state:
                 raise StateRecoveryError("Unexpected manual data in alert checkpoint")
             _run_session(run_minutes, pause_seconds, state, manual_checkpoint)
+            if cloud_context is not None:
+                mark_scanner_complete(STATE_FILE.parent, cloud_key, cloud_context)
         finally:
             _alert_checkpoint = None
             _session_publisher = None

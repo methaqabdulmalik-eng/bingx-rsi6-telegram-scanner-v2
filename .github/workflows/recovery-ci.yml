@@ -50,3 +50,54 @@ jobs:
           git diff --exit-code
           git diff --cached --exit-code
           test -z "$(git status --porcelain --untracked-files=all)"
+      - name: Produce synthetic continuity fixture offline
+        run: |
+          set -euo pipefail
+          mkdir -m 0777 "${RUNNER_TEMP}/continuity-out"
+          docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --mount "type=bind,src=${GITHUB_WORKSPACE},dst=/workspace,readonly" \
+            --mount "type=bind,src=${RUNNER_TEMP}/continuity-out,dst=/fixture" \
+            --env PYTHONDONTWRITEBYTECODE=1 --env HOME=/tmp --workdir /workspace \
+            bingx-recovery-tests python -m tools.continuity_rehearsal produce /fixture/state.enc
+      - name: Upload synthetic fixture only
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: recovery-continuity-fixture-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/continuity-out/state.enc
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+  continuity-consumer:
+    needs: offline-tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out same revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Download synthetic fixture on separate runner
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: recovery-continuity-fixture-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/continuity-in
+      - name: Build isolated consumer
+        run: docker build --pull --tag bingx-recovery-tests --file .github/ci/Dockerfile .
+      - name: Restore and validate fixture offline
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --mount "type=bind,src=${GITHUB_WORKSPACE},dst=/workspace,readonly" \
+            --mount "type=bind,src=${RUNNER_TEMP}/continuity-in,dst=/fixture,readonly" \
+            --env PYTHONDONTWRITEBYTECODE=1 --env HOME=/tmp --workdir /workspace \
+            bingx-recovery-tests python -m tools.continuity_rehearsal consume /fixture/state.enc
+      - name: Verify consumer repository remained unchanged
+        if: always()
+        run: |
+          git diff --exit-code
+          git diff --cached --exit-code
+          test -z "$(git status --porcelain --untracked-files=all)"

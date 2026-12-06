@@ -1,6 +1,8 @@
 """P13 encrypted, authenticated GitHub session handoff. No plaintext artifacts.
-Only a completed, successfully sealed immediately preceding run is accepted.
-A missing handoff is an operational stop, not permission to reset state.
+Cloud CLI uses strict lineage verification from cloud_continuity. A missing or
+ambiguous handoff is an operational stop, not permission to reset state.
+Legacy previous_run/restore_previous helpers remain for compatibility and tests;
+they are not the cloud CLI path.
 """
 import base64
 import io
@@ -154,22 +156,21 @@ def restore_previous(root, api, key, repo, run_id, number, branch):
 def main():
     key = key_from_env(os.environ.get('STATE_ENCRYPTION_KEY'))
     repo = os.environ['GITHUB_REPOSITORY']
-    run_id = int(os.environ['GITHUB_RUN_ID'])
     if os.environ.get('GITHUB_RUN_ATTEMPT') != '1':
         raise ValueError('Reruns disabled; inspect previous state before recovery')
     root = Path('.')
     with session_lock(root / ".scanner-session.lock"):
+        from cloud_continuity import Context, prepare, finish
+        ctx = Context.from_env(os.environ)
+        api = Github(repo, os.environ['GH_TOKEN'])
         if sys.argv[1:] == ['restore']:
-            api = Github(repo, os.environ['GH_TOKEN'])
-            if os.environ.get('BOOTSTRAP_STATE') == 'true':
-                # Explicitly authorized first migration/reset only; no fallback on restore failure.
-                if os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch':
-                    raise ValueError('Bootstrap requires manual dispatch')
-                initialize(root, int(os.environ['TELEGRAM_ALLOWED_USER_ID']), os.environ['TELEGRAM_CHANNEL_ID'])
-            else:
-                restore_previous(root, api, key, repo, run_id, int(os.environ['GITHUB_RUN_NUMBER']), os.environ['GITHUB_REF_NAME'])
+            bootstrap = os.environ.get('BOOTSTRAP_STATE') == 'true'
+            prepare(root, api, key, ctx, bootstrap=bootstrap,
+                    owner=int(os.environ['TELEGRAM_ALLOWED_USER_ID']) if bootstrap else None,
+                    channel=os.environ['TELEGRAM_CHANNEL_ID'] if bootstrap else None,
+                    restore_fn=restore, initialize_fn=initialize)
         elif sys.argv[1:] == ['seal']:
-            atomic_write(Path('state.enc'), seal(root, key, repo, run_id))
+            finish(root, api, key, ctx, seal_fn=seal)
         else:
             raise ValueError('Expected restore or seal')
 

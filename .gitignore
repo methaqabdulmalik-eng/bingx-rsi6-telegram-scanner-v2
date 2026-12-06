@@ -17,3 +17,8 @@ state.enc
 .state.enc.*.tmp
 
 .scanner-session.lock
+
+.session-lineage.json
+..session-lineage.json.*.tmp
+.session-complete.json
+..session-complete.json.*.tmp
