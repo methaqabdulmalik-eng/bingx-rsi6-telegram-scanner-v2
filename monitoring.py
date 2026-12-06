@@ -97,4 +97,5 @@ def private_summary(report):
             f"Manual accepted / published: {n('manual_accepted')} / {n('manual_acknowledged')}\n"
             f"Manual failed / uncertain: {n('manual_failed')} / {n('manual_uncertain')}\n"
             f"Polling errors / unexpected receiver exits: {n('poll_errors')} / {n('receiver_unexpected_exit')}\n"
+            f"Receiver restarts / watchdog timeouts / fatal: {n('receiver_restart')} / {n('receiver_watchdog_timeout')} / {n('receiver_fatal')}\n"
             'Counts are session events, not unique market coverage or proof of device delivery.')

@@ -22,6 +22,7 @@ from message_formatter import build_message, volume_text as format_volume_snapsh
 from delivery_state import new_record, restore_fields
 from state_store import load_checkpoint, save_checkpoint, SessionCheckpoint, session_lock, StateRecoveryError
 from manual_publisher import ManualPublisher
+from receiver_supervisor import ReceiverSupervisor, ReceiverOutcome, ReceiverFailure
 from security import METHODS, validate_config, protect_logging
 from monitoring import SessionMetrics, private_summary
 import json
@@ -100,6 +101,8 @@ _metrics = SessionMetrics()
 _contract_launch_snapshot = ({}, 0)
 _alert_checkpoint = None
 _session_publisher = None
+_receiver_start_lock = threading.Lock()
+_active_receiver = None
 
 
 # ============================================================
@@ -384,6 +387,14 @@ class TelegramRejected(RuntimeError):
         self.retry_after = retry_after
 
 
+class TelegramReadError(requests.HTTPError):
+    """Sanitized polling/webhook HTTP status; no response body or token."""
+    def __init__(self, status, retry_after=0):
+        super().__init__(f"Telegram read HTTP {status}")
+        self.status = status
+        self.retry_after = retry_after
+
+
 def _telegram_post(url, payload, timeout):
     # Separate transport: no environment proxies/netrc, no redirects, TLS on.
     with requests.Session() as session:
@@ -402,6 +413,8 @@ def telegram_api_request(method, payload=None, timeout=25):
         response = _telegram_post(url, payload or {}, timeout)
     except requests.exceptions.ConnectTimeout:
         failure = requests.exceptions.ConnectTimeout("Telegram connect timeout")
+    except requests.exceptions.SSLError:
+        failure = requests.exceptions.SSLError("Telegram TLS verification failure")
     except requests.exceptions.RequestException:
         failure = requests.exceptions.RequestException("Telegram transport failure")
     if failure is not None:
@@ -420,6 +433,13 @@ def telegram_api_request(method, payload=None, timeout=25):
                 delay = delay if type(delay) is int and delay >= 0 else 0
                 raise TelegramRejected(code, delay)
     if not 200 <= status < 300:
+        if method in ("getWebhookInfo", "getUpdates"):
+            delay = 0
+            if status == 429:
+                params = body.get("parameters") if isinstance(body, dict) else None
+                delay = params.get("retry_after") if isinstance(params, dict) else None
+                delay = delay if type(delay) is int and delay > 0 else 30
+            raise TelegramReadError(status, delay)
         raise requests.HTTPError(f"Telegram HTTP {status}")
     if not isinstance(body, dict) or body.get("ok") is not True or "result" not in body:
         raise RuntimeError("Invalid or unsuccessful Telegram API response")
@@ -517,7 +537,9 @@ def check_telegram_webhook():
         "getWebhookInfo"
     )
 
-    webhook_url = result.get("url", "")
+    if not isinstance(result, dict) or not isinstance(result.get("url"), str):
+        raise ValueError("Invalid Telegram webhook status")
+    webhook_url = result["url"]
 
     if webhook_url:
 
@@ -550,73 +572,134 @@ def process_telegram_updates(updates, publisher):
         _telegram_update_offset = max(_telegram_update_offset or 0, next_offset)
 
 
-def telegram_receiver():
+def receiver_read_outcome(exc):
+    if isinstance(exc, TelegramReadError):
+        if exc.status == 429:
+            return ReceiverOutcome('retry', 'read_rate_limit', exc.retry_after)
+        if 500 <= exc.status < 600:
+            return ReceiverOutcome('retry', 'read_server_error')
+        reason = {401: 'read_auth_rejected', 403: 'read_forbidden',
+                  409: 'read_conflict'}.get(exc.status, 'read_http_rejected')
+        return ReceiverOutcome('fatal', reason)
+    if isinstance(exc, requests.exceptions.SSLError):
+        return ReceiverOutcome('fatal', 'read_tls_failure')
+    if isinstance(exc, requests.HTTPError):
+        return ReceiverOutcome('fatal', 'unclassified_http_error')
+    if isinstance(exc, requests.RequestException):
+        return ReceiverOutcome('retry', 'read_transport_error')
+    return ReceiverOutcome('fatal', 'invalid_read_response')
+
+
+def telegram_receiver(*, publisher=None, heartbeat=lambda: None, healthy=lambda: None):
     global _telegram_update_offset
-    _telegram_update_offset = None  # do not carry old offsets across sessions
-    try:
-        publisher = _session_publisher or ManualPublisher(MANUAL_STATE_FILE, TELEGRAM_ALLOWED_USER_ID,
-                                    TELEGRAM_CHANNEL_ID, telegram_api_request, TelegramRejected, metrics=_metrics)
-    except Exception as exc:
-        logging.error("P11 manual state unavailable; receiver stopped type=%s", type(exc).__name__)
-        return
-    while not _telegram_stop_event.is_set():
+    # Production passes one already verified publisher across worker restarts.
+    # The offset is reset only at session start, never on a supervised restart.
+    if publisher is None:
+        _telegram_update_offset = None
         try:
-            if not check_telegram_webhook():
-                return
-            break
+            publisher = _session_publisher or ManualPublisher(
+                MANUAL_STATE_FILE, TELEGRAM_ALLOWED_USER_ID, TELEGRAM_CHANNEL_ID,
+                telegram_api_request, TelegramRejected, metrics=_metrics)
         except Exception as exc:
-            _metrics.add("webhook_errors")
-            logging.warning("P11 webhook check failed type=%s", type(exc).__name__)
-            _telegram_stop_event.wait(5)
+            logging.error("P11 manual state unavailable type=%s", type(exc).__name__)
+            return ReceiverOutcome('fatal', 'publisher_initialization_failed')
+
+    def verify_checkpoint():
+        if publisher.checkpoint is not None:
+            publisher.checkpoint.verify()
+
+    def local_failure(exc):
+        logging.error("P11 manual processing stopped type=%s", type(exc).__name__)
+        if publisher.checkpoint is not None and publisher.checkpoint.failed:
+            request_session_stop()
+        return ReceiverOutcome('fatal', 'manual_processing_failed')
+
+    if _telegram_stop_event.is_set():
+        return ReceiverOutcome('stopped')
+    try:
+        heartbeat()
+        verify_checkpoint()
+    except Exception as exc:
+        return local_failure(exc)
+    if _telegram_stop_event.is_set():
+        return ReceiverOutcome('stopped')
+    try:
+        if not check_telegram_webhook():
+            return ReceiverOutcome('fatal', 'active_webhook')
+    except Exception as exc:
+        _metrics.add("webhook_errors")
+        logging.warning("P11 webhook check failed type=%s", type(exc).__name__)
+        return receiver_read_outcome(exc)
     while not _telegram_stop_event.is_set():
         try:
+            heartbeat()
+            verify_checkpoint()  # before an offset can acknowledge previous updates
             payload = {"timeout": publisher.poll_timeout(), "allowed_updates": ["message"]}
             if _telegram_update_offset is not None:
                 payload["offset"] = _telegram_update_offset
+        except Exception as exc:
+            return local_failure(exc)
+        if _telegram_stop_event.is_set():
+            break
+        try:
             updates = telegram_api_request("getUpdates", payload, timeout=35)
         except Exception as exc:
             _metrics.add("poll_errors")
             logging.warning("P11 polling failed type=%s", type(exc).__name__)
-            _telegram_stop_event.wait(5)
-            # A temporary polling failure must not block already stored work.
-            updates = []
+            outcome = receiver_read_outcome(exc)
+            # Previously committed pending work may progress on a temporary read
+            # outage, but not during a server cooldown or a critical conflict.
+            if (outcome.kind == 'retry' and outcome.reason != 'read_rate_limit'
+                    and not _telegram_stop_event.is_set()):
+                try:
+                    heartbeat()
+                    publisher.run_one()
+                except Exception as publish_exc:
+                    return local_failure(publish_exc)
+            return outcome
         if _telegram_stop_event.is_set():
             break
         try:
+            heartbeat()
+            if not isinstance(updates, list):
+                raise ValueError("Invalid Telegram update list")
             if updates:
                 process_telegram_updates(updates, publisher)
             if not _telegram_stop_event.is_set():
                 publisher.run_one()
+            healthy()  # reset failure streak only after a full, valid iteration
         except Exception as exc:
-            # Durable checkpoint failure is fail-closed; never confirm or resend blindly.
-            logging.error("P11 manual receiver stopped type=%s", type(exc).__name__)
-            if publisher.checkpoint is not None and publisher.checkpoint.failed:
-                logging.error("Manual checkpoint integrity unavailable; stopping scanner for recovery")
-                request_session_stop()
-            return
+            return local_failure(exc)
     logging.info("Telegram private message receiver stopped.")
+    return ReceiverOutcome('stopped')
 
 
 def start_telegram_receiver():
-
-    def run_receiver():
-        try:
-            telegram_receiver()
-        finally:
-            if not _telegram_stop_event.is_set():
-                _metrics.add("receiver_unexpected_exit")
-    receiver_thread = threading.Thread(
-        target=run_receiver,
-        name="TelegramPrivateReceiver",
-        daemon=True,
-    )
-
-    receiver_thread.start()
-
-    logging.info(
-        "Telegram receiver thread started."
-    )
-
+    global _active_receiver, _telegram_update_offset
+    with _receiver_start_lock:
+        if _active_receiver is not None and _active_receiver.is_alive():
+            raise ReceiverFailure("Manual receiver already running")
+        _telegram_update_offset = None
+        if _session_publisher is not None:
+            publisher = _session_publisher
+            receiver_thread = ReceiverSupervisor(
+                lambda heartbeat, healthy: telegram_receiver(
+                    publisher=publisher, heartbeat=heartbeat, healthy=healthy),
+                _telegram_stop_event, request_session_stop, _metrics.add)
+        else:
+            # Compatibility for isolated direct helper callers; main always
+            # installs the verified publisher and uses the supervised path.
+            def run_receiver():
+                try:
+                    telegram_receiver()
+                finally:
+                    if not _telegram_stop_event.is_set():
+                        _metrics.add("receiver_unexpected_exit")
+            receiver_thread = threading.Thread(target=run_receiver,
+                                               name="TelegramPrivateReceiver", daemon=True)
+        receiver_thread.start()
+        _active_receiver = receiver_thread
+    logging.info("Telegram receiver thread started.")
     return receiver_thread
 
 
@@ -881,7 +964,8 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
     session_started = time.monotonic()
     _session_publisher = ManualPublisher(MANUAL_STATE_FILE, TELEGRAM_ALLOWED_USER_ID,
                                          TELEGRAM_CHANNEL_ID, telegram_api_request, TelegramRejected,
-                                         metrics=_metrics, checkpoint=manual_checkpoint)
+                                         metrics=_metrics, checkpoint=manual_checkpoint,
+                                         stop_requested=_telegram_stop_event.is_set)
 
     logging.info(
         "Starting BingX scanner and Telegram receiver. "
@@ -958,6 +1042,10 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
         if manual_repair:
             raise StateRecoveryError("Manual primary requires recovery; refusing clean handoff")
         save_state(state)
+        if isinstance(receiver_thread, ReceiverSupervisor) and receiver_thread.failure is not None:
+            # Preserve local state for operator recovery, but fail the workflow:
+            # a stopped receiver is not a clean handoff or successful session.
+            raise ReceiverFailure("Manual receiver supervision failed; explicit recovery required")
         logging.info("Scanner session finished; local state saved and receiver stopped.")
         publish_session_report(time.monotonic() - session_started)
 

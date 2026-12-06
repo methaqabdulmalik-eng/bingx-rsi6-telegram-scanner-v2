@@ -24,7 +24,7 @@ def finite(value):
 
 
 class ManualPublisher:
-    def __init__(self, path, allowed_user, channel, api, rejected_type, clock=time.time, metrics=None, checkpoint=None):
+    def __init__(self, path, allowed_user, channel, api, rejected_type, clock=time.time, metrics=None, checkpoint=None, stop_requested=lambda: False):
         self.path = Path(path)
         self.allowed_user = allowed_user
         self.channel = str(channel)
@@ -33,6 +33,7 @@ class ManualPublisher:
         self.clock = clock
         self.metrics = metrics
         self.checkpoint = checkpoint
+        self.stop_requested = stop_requested
         self.state = checkpoint.load() if checkpoint is not None else load_checkpoint(self.path)
         if 'manual' not in self.state:
             if checkpoint is not None or self.state != {'zones': {}}:
@@ -148,17 +149,25 @@ class ManualPublisher:
 
     def run_one(self):
         """At most one batch per iteration so incoming updates are not starved."""
+        if self.stop_requested():
+            return False
         keys = self._next_batch()
         if not keys:
             if self.checkpoint is not None:
                 self.checkpoint.verify()  # detect loss even while idle
             return False
+        previous = self.state
         candidate = copy.deepcopy(self.state)
         records = candidate['manual']['records']
         for key in keys:
             records[key]['status'] = 'in_flight'
             records[key]['attempts'] += 1
         self.commit(candidate)  # no network before durable intent
+        if self.stop_requested():
+            # No copy was attempted; safely preserve the pending batch. If this
+            # write fails, the durable in-flight record stays conservative.
+            self.commit(previous)
+            return False
         ids = [int(k) for k in keys]
         if self.metrics is not None:
             self.metrics.add("manual_batch_attempts")
@@ -207,7 +216,7 @@ class ManualPublisher:
         if self.metrics is not None:
             self.metrics.add('manual_' + final, len(ids))
         logging.info('P11 manual publication count=%s outcome=%s', len(ids), final)
-        if final != 'pending' and not (outcome == 'pending' and delay):
+        if not self.stop_requested() and final != 'pending' and not (outcome == 'pending' and delay):
             text = {'acknowledged': '✅ Published to VIP', 'failed': '❌ VIP publish failed',
                     'uncertain': '⚠️ VIP publish outcome uncertain; check channel before resending'}[final]
             try:
