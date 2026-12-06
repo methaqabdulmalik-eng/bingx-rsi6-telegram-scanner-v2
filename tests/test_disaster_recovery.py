@@ -288,6 +288,59 @@ class ScannerFreshnessTests(unittest.TestCase):
         self.assertEqual(len(st[KEY]['items']),1)
         self.assertEqual(len([c for c in self.api.call_args_list if c.args[0]=='sendMessage']),1)
 
+    def test_stop_during_intent_save_prevents_first_transport(self):
+        self.out.enqueue(snap())
+        original=self.out.save_delivery_state
+        def save(state):
+            original(state)
+            if state.get('deliveries', {}).get('A-USDT|1h', {}).get('destinations', {}).get('123', {}).get('status') == 'in_flight':
+                s.request_session_stop()
+        with patch.object(self.out,'save_delivery_state',side_effect=save):
+            s.scan_cycle(self.state)
+        self.api.assert_not_called()
+        st=SessionCheckpoint(self.path).load()
+        self.assertEqual(len(st[KEY]['items']),1)
+        self.assertEqual(st['deliveries']['A-USDT|1h']['destinations']['123']['status'],'pending')
+
+    def test_stop_during_second_intent_preserves_first_receipt(self):
+        self.out.enqueue(snap())
+        original=self.out.save_delivery_state
+        def save(state):
+            original(state)
+            if state.get('deliveries', {}).get('A-USDT|1h', {}).get('destinations', {}).get('-100456', {}).get('status') == 'in_flight':
+                s.request_session_stop()
+        with patch.object(self.out,'save_delivery_state',side_effect=save):
+            s.scan_cycle(self.state)
+        sends=[c.args[1]['chat_id'] for c in self.api.call_args_list if c.args[0]=='sendMessage']
+        self.assertEqual(sends,['123'])
+        st=SessionCheckpoint(self.path).load()
+        self.assertEqual(len(st[KEY]['items']),1)
+        d=st['deliveries']['A-USDT|1h']['destinations']
+        self.assertEqual(d['123']['status'],'acknowledged')
+        self.assertEqual(d['-100456']['status'],'pending')
+
+    def test_expired_delivery_evidence_survives_neutral_observation(self):
+        self._expired_record_test(50)
+
+    def test_expired_delivery_evidence_survives_reversal_observation(self):
+        self._expired_record_test(99)
+
+    def _expired_record_test(self,rsi):
+        now=datetime.now(timezone.utc)
+        f=dict(symbol='A-USDT',timeframe='1h',direction='LONG',price=1,rsi=4,detected_at=now-timedelta(seconds=121),detected_monotonic=time.monotonic()-121,volume_text='N/A',candle_time=0,candle_status='Live',signal_label='LONG')
+        rec=new_record('long',f,['123','-100456'])
+        rec['destinations']['123']={'status':'acknowledged','message_id':11}
+        rec['destinations']['-100456']={'status':'uncertain'}
+        self.state['deliveries']={'A-USDT|1h':rec}
+        self.out.save_delivery_state(self.state)
+        self.out.enqueue(snap(rsi=rsi))
+        with self.assertRaises(FreshnessError):
+            s.process_scan_result(self.state,item(symbol='A-USDT',rsi=rsi),{})
+        self.api.assert_not_called()
+        st=SessionCheckpoint(self.path).load()
+        self.assertEqual(st['deliveries']['A-USDT|1h'],rec)
+        self.assertEqual(len(st[KEY]['items']),1)
+
     def test_independent_dispatch_with_freshness_policy(self):
         first=threading.Event(); last=threading.Event(); observed=[]
         self.market.return_value=['A-USDT','B-USDT']

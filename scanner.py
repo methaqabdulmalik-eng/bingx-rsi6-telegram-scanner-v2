@@ -494,6 +494,14 @@ def send_telegram_alert(
                 if on_delivery:
                     on_delivery(destination, "pending")
                 raise
+        # The durable intent save and freshness check can take time. Recheck
+        # shutdown immediately before transport; no request has started yet.
+        if session_stopping():
+            if on_delivery:
+                on_delivery(destination, "pending")
+            send_errors.append(destination)
+            _metrics.add("alert_shutdown_deferred")
+            break
         _metrics.add("alert_attempt_" + role)
         try:
             result = telegram_api_request("sendMessage", {
@@ -754,6 +762,12 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None):
     direction, signal_label = get_signal(timeframe, item["rsi"])
     _metrics.add("signal_matches" if direction is not None else "neutral_observations")
     record = records.get(state_key)
+    # A record can expire after session preflight. Check unresolved evidence
+    # before any zone transition, destination changes, or retirement.
+    if record is not None and _freshness_policy is not None and any(
+            entry["status"] in ("pending", "in_flight", "uncertain")
+            for entry in record["destinations"].values()):
+        _freshness_policy.check(record["snapshot"], record["session"])
     if direction is None:
         if state_key in zones or record is not None:
             if record is not None:
