@@ -73,7 +73,8 @@ def active_contracts(data):
     return result
 
 
-def validate_klines(data, interval, *, min_count, limit, observed_ms, requested_ms):
+def validate_klines(data, interval, *, min_count, limit, observed_ms, requested_ms,
+                    require_contiguous=True, require_fresh=True):
     """Reject corrupt history rather than silently omit rows or invent candles.
 
     Status is inferred at observation, not an exchange-certified finality flag.
@@ -120,10 +121,10 @@ def validate_klines(data, interval, *, min_count, limit, observed_ms, requested_
         candles.append({"time": ts, **values, "close_decimal": str(row["close"]), "volume": volume, "status": status})
     candles.sort(key=lambda row: row['time'])
     for older, newer in zip(candles, candles[1:]):
-        if newer['time'] - older['time'] != step:
+        if require_contiguous and newer['time'] - older['time'] != step:
             raise MarketDataError(f"Candle gap or irregular spacing: {older['time']} -> {newer['time']} (expected {step} ms)")
     # A previous closed candle is allowed; older history cannot represent current market.
-    if requested_ms >= candles[-1]['time'] + 2 * step:
+    if require_fresh and requested_ms >= candles[-1]['time'] + 2 * step:
         raise MarketDataError("Stale candle history: latest candle is older than previous interval")
     return candles
 

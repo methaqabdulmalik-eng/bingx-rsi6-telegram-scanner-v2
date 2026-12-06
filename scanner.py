@@ -14,6 +14,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from bingx_client import BingXClient
 from scan_engine import scan_pairs, next_cycle_delay
+from candle_history import fetch_history, launch_metadata
 
 from market_data import MarketDataError, eligible_contracts, validate_klines, number, integer, MIN_EPOCH_MS
 from rsi_engine import calculate_rsi as wilder_rsi
@@ -96,6 +97,7 @@ _session_stop_event = threading.Event()
 _session_deadline = None
 _telegram_update_offset = None
 _metrics = SessionMetrics()
+_contract_launch_snapshot = ({}, 0)
 
 
 # ============================================================
@@ -150,7 +152,10 @@ def get_active_usdt_contracts():
         "/openApi/swap/v2/quote/contracts"
     )
 
-    return eligible_contracts(data)
+    global _contract_launch_snapshot
+    symbols = eligible_contracts(data)
+    _contract_launch_snapshot = (launch_metadata(data, symbols), time.monotonic())
+    return symbols
 
 
 def get_24h_ticker_map():
@@ -207,22 +212,16 @@ def get_klines(symbol, interval):
 
     if interval != "1h" or symbol.upper() == "RATS-USDT":
         raise MarketDataError("Excluded symbol or timeframe")
-    requested_ms = time.time_ns() // 1_000_000
-    data = bingx_get(
-        "/openApi/swap/v3/quote/klines",
-        {"symbol": symbol, "interval": interval, "limit": KLINE_LIMIT},
-    )
-    observed_ms = time.time_ns() // 1_000_000
+    launches, observed_mono = _contract_launch_snapshot
+    launch = launches.get(symbol.upper()) if 0 <= time.monotonic() - observed_mono <= 3600 else None
     try:
-        candles = validate_klines(
-            data, interval, min_count=KLINE_LIMIT, limit=KLINE_LIMIT,
-            requested_ms=requested_ms, observed_ms=observed_ms,
-        )
+        return fetch_history(bingx_get, symbol, interval, KLINE_LIMIT,
+                             clock_ms=lambda: time.time_ns() // 1_000_000,
+                             stop_requested=session_stopping, launch_ms=launch,
+                             metric=_metrics.add)
     except MarketDataError as exc:
         raise MarketDataError(f"{symbol} {interval}: {exc}") from exc
-    if candles[-1]["status"] == "Unknown":
-        raise MarketDataError("Candle boundary finality unknown")
-    return candles
+
 
 
 # ============================================================
