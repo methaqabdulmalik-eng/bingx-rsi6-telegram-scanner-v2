@@ -44,6 +44,17 @@ jobs:
               python -c "from pathlib import Path; files = list(Path().glob(\"*.py\")) + list(Path(\"tests\").rglob(\"*.py\")) + list(Path(\"tools\").rglob(\"*.py\")); [compile(p.read_bytes(), str(p), \"exec\") for p in files]; print(\"Compiled files:\", len(files))"
               python -m unittest discover -s tests -v
             '
+      - name: Compare legacy and incremental dispatch offline
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --user 65534:65534 \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --mount "type=bind,src=${GITHUB_WORKSPACE},dst=/workspace,readonly" \
+            --env PYTHONDONTWRITEBYTECODE=1 --env HOME=/tmp \
+            --workdir /workspace \
+            bingx-recovery-tests python -m tools.f54b_benchmark --repeats 2
       - name: Verify repository remained unchanged
         if: always()
         run: |
