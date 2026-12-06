@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check out repository
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Build isolated test environment
@@ -62,27 +62,29 @@ jobs:
             --env PYTHONDONTWRITEBYTECODE=1 --env HOME=/tmp --workdir /workspace \
             bingx-recovery-tests python -m tools.continuity_rehearsal produce /fixture/state.enc
       - name: Upload synthetic fixture only
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: recovery-continuity-fixture-${{ github.run_attempt }}
           path: ${{ runner.temp }}/continuity-out/state.enc
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
+          archive: true
   continuity-consumer:
     needs: offline-tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Check out same revision
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Download synthetic fixture on separate runner
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: recovery-continuity-fixture-${{ github.run_attempt }}
           path: ${{ runner.temp }}/continuity-in
+          digest-mismatch: error
       - name: Build isolated consumer
         run: docker build --pull --tag bingx-recovery-tests --file .github/ci/Dockerfile .
       - name: Restore and validate fixture offline

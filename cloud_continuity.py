@@ -18,6 +18,7 @@ WORKFLOW = '.github/workflows/scan.yml'
 ARTIFACT = 'scanner-state-p13'
 MARKER = '.session-lineage.json'
 COMPLETION = '.session-complete.json'
+STARTED = '.session-started.json'
 WAITING = frozenset(('queued', 'pending', 'requested', 'waiting'))
 EVENTS = frozenset(('schedule', 'workflow_dispatch'))
 
@@ -128,6 +129,8 @@ def resolve(api, ctx, *, bootstrap=False):
             raise ValueError('Duplicate run metadata')
         indexed[n] = row
         ids.add(row['id'])
+        if n < ctx.number and row.get('status') != 'completed':
+            raise ValueError('Earlier run not terminal; refusing overlapping handoff')
         if n > ctx.number and (row.get('status') not in WAITING
                               or row.get('conclusion') is not None or row['run_attempt'] != 1):
             raise ValueError('Newer run already started or finished; refusing handoff')
@@ -188,7 +191,7 @@ def _mac(key, value):
 def prepare(root, api, key, ctx, *, bootstrap, owner, channel, restore_fn, initialize_fn):
     root = Path(root)
     marker = root / MARKER
-    if any(p.exists() or p.is_symlink() for p in (marker, root/COMPLETION, root/'state.enc')):
+    if any(p.exists() or p.is_symlink() for p in (marker, root/STARTED, root/COMPLETION, root/'state.enc')):
         raise ValueError('Existing cloud handoff marker or output')
     workflow, previous, skipped = resolve(api, ctx, bootstrap=bootstrap)
     if bootstrap:
@@ -229,11 +232,27 @@ def read_lineage(root, key, ctx):
 def verify_start(root, key, ctx):
     """Before scanner traffic, require the exact state restored for this run."""
     root = Path(root)
-    if any(p.exists() or p.is_symlink() for p in (root/'state.enc', root/COMPLETION)):
-        raise ValueError('Cloud run already completed or sealed')
+    if any(p.exists() or p.is_symlink() for p in (root/'state.enc', root/COMPLETION, root/STARTED)):
+        raise ValueError('Cloud run already started, completed or sealed')
     payload = read_lineage(root, key, ctx)
     if payload['bootstrap'] or anchors(root) != payload['anchors']:
         raise ValueError('Scanner cannot start from bootstrap or changed restored state')
+    return payload
+
+
+def begin_scanner(root, key, ctx):
+    """Claim the one local scanner invocation before any traffic, under session_lock."""
+    root = Path(root)
+    lineage = verify_start(root, key, ctx)
+    payload = {'kind': 'started', 'context': asdict(ctx), 'restore_mac': _mac(key, lineage)}
+    atomic_write(root/STARTED, canonical({'payload': payload, 'mac': _mac(key, payload)}))
+
+
+def _verified_start(root, key, ctx, lineage):
+    started = _read_signed(root, STARTED, key, ctx)
+    if started.get('kind') != 'started' or started.get('restore_mac') != _mac(key, lineage):
+        raise ValueError('Scanner start proof does not match restore lineage')
+    return started
 
 
 def _check_progress(current, initial):
@@ -251,10 +270,11 @@ def mark_scanner_complete(root, key, ctx):
     lineage = read_lineage(root, key, ctx)
     if lineage['bootstrap']:
         raise ValueError('Bootstrap cannot mark scanner completion')
+    started = _verified_start(root, key, ctx, lineage)
     current = anchors(root)
     _check_progress(current, lineage['anchors'])
     payload = {'kind': 'complete', 'context': asdict(ctx), 'anchors': current,
-               'restore_mac': _mac(key, lineage)}
+               'restore_mac': _mac(key, lineage), 'start_mac': _mac(key, started)}
     atomic_write(root/COMPLETION, canonical({'payload': payload, 'mac': _mac(key, payload)}))
 
 
@@ -269,11 +289,13 @@ def finish(root, api, key, ctx, *, seal_fn):
         raise ValueError('Lineage changed since restore')
     current_anchors = anchors(root)
     if payload['bootstrap']:
-        if current_anchors != payload['anchors'] or (root/COMPLETION).exists() or (root/COMPLETION).is_symlink():
+        if current_anchors != payload['anchors'] or any(p.exists() or p.is_symlink() for p in (root/STARTED, root/COMPLETION)):
             raise ValueError('Bootstrap must not execute scanner operations')
     else:
         completion = _read_signed(root, COMPLETION, key, ctx)
-        if (completion.get('kind') != 'complete' or completion.get('restore_mac') != _mac(key, payload)
+        started = _verified_start(root, key, ctx, payload)
+        if (completion.get('start_mac') != _mac(key, started)
+                or completion.get('kind') != 'complete' or completion.get('restore_mac') != _mac(key, payload)
                 or completion.get('anchors') != current_anchors):
             raise ValueError('No verified final scanner state or state changed after completion')
     _check_progress(current_anchors, payload['anchors'])

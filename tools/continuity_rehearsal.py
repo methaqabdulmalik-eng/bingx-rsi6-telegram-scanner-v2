@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
 
-from cloud_continuity import Context, WORKFLOW, ARTIFACT, prepare, finish, verify_start, mark_scanner_complete
+from cloud_continuity import Context, WORKFLOW, ARTIFACT, prepare, finish, begin_scanner, mark_scanner_complete
 from delivery_state import new_record, restore_fields
 from session_state import initialize, restore, seal
 from state_store import SessionCheckpoint
@@ -62,7 +62,7 @@ def produce(path):
         root = root/'second'; root.mkdir()
         prepare(root, api, KEY, SECOND, bootstrap=False, owner=None, channel=None,
                 restore_fn=restore, initialize_fn=initialize)
-        verify_start(root, KEY, SECOND)
+        begin_scanner(root, KEY, SECOND)
         alert = SessionCheckpoint(root/'alert_state.json')
         state = alert.load(); state['zones']['FIXTURE-USDT|1h'] = 'long'
         record = new_record('short', dict(symbol='PENDING-USDT', timeframe='1h', direction='SHORT',
@@ -94,7 +94,7 @@ def consume(path):
         lineage = prepare(root, api, KEY, THIRD, bootstrap=False, owner=None, channel=None,
                           restore_fn=restore, initialize_fn=initialize)
         if lineage['previous'] != 102: raise ValueError('Invalid rehearsal lineage')
-        verify_start(root, KEY, THIRD)
+        begin_scanner(root, KEY, THIRD)
         alert = SessionCheckpoint(root/'alert_state.json').load()
         record = alert['deliveries']['PENDING-USDT|1h']
         if (alert['zones'] != {'FIXTURE-USDT|1h':'long'}

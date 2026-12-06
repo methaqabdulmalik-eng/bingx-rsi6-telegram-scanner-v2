@@ -96,6 +96,10 @@ class RunProofTests(unittest.TestCase):
     def test_wrong_branch(self): self.reject_row(2,head_branch='dev')
     def test_previous_rerun(self): self.reject_row(2,run_attempt=2)
     def test_previous_active(self): self.reject_row(2,status='in_progress',conclusion=None)
+    def test_older_active_run_rejected_even_if_predecessor_successful(self):
+        self.reject_row(1,status='in_progress',conclusion=None)
+    def test_older_queued_run_rejected_even_if_predecessor_successful(self):
+        self.reject_row(1,status='queued',conclusion=None)
     def test_current_mismatched_sha(self): self.reject_row(3,head_sha='b'*40)
     def test_current_rerun(self): self.reject_row(3,run_attempt=2)
     def test_current_not_active(self): self.reject_row(3,status='queued')
@@ -195,7 +199,7 @@ class LineageTests(unittest.TestCase):
         cp=SessionCheckpoint(self.second/'alert_state.json'); state=cp.load(); state['zones']['TEST|1h']='long'; cp.save(state)
 
     def test_clean_handoff_exact_anchors(self):
-        c.verify_start(self.second,KEY,SECOND); self.advance(); self.complete(); self.seal()
+        c.begin_scanner(self.second,KEY,SECOND); self.advance(); self.complete(); self.seal()
         target=self.root/'third'; target.mkdir(); api=FixtureAPI(THIRD,(self.second/'state.enc').read_bytes()); prep(target,api,THIRD)
         self.assertEqual(SessionCheckpoint(target/'alert_state.json').load()['zones'],{'TEST|1h':'long'})
 
@@ -235,28 +239,28 @@ class LineageTests(unittest.TestCase):
         with self.assertRaises(ValueError): c.verify_start(self.second,KEY,SECOND)
 
     def test_rollback_after_complete_rejected(self):
-        p=self.second/'alert_state.json'; old=p.read_bytes(); self.advance(); self.complete()
+        p=self.second/'alert_state.json'; old=p.read_bytes(); c.begin_scanner(self.second,KEY,SECOND); self.advance(); self.complete()
         atomic_write(p,old); atomic_write(backup_path(p),old)
         with self.assertRaises(ValueError): self.seal()
 
     def test_forward_change_after_complete_rejected(self):
-        self.complete(); self.advance()
+        c.begin_scanner(self.second,KEY,SECOND); self.complete(); self.advance()
         with self.assertRaises(ValueError): self.seal()
 
     def test_completion_wrong_marker_mac(self):
-        self.complete(); path=self.second/c.COMPLETION; data=json.loads(path.read_text()); data['payload']['restore_mac']='bad'; path.write_text(json.dumps(data))
+        c.begin_scanner(self.second,KEY,SECOND); self.complete(); path=self.second/c.COMPLETION; data=json.loads(path.read_text()); data['payload']['restore_mac']='bad'; path.write_text(json.dumps(data))
         with self.assertRaises(ValueError): self.seal()
 
     def test_missing_backup_refuses_seal(self):
-        self.complete(); backup_path(self.second/'manual_state.json').unlink()
+        c.begin_scanner(self.second,KEY,SECOND); self.complete(); backup_path(self.second/'manual_state.json').unlink()
         with self.assertRaises(ValueError): self.seal()
 
     def test_newer_session_started_before_seal_rejected(self):
-        self.complete(); self.api2.rows.append(row(THIRD))
+        c.begin_scanner(self.second,KEY,SECOND); self.complete(); self.api2.rows.append(row(THIRD))
         with self.assertRaises(ValueError): self.seal()
 
     def test_second_seal_and_restart_refused(self):
-        self.complete(); self.seal()
+        c.begin_scanner(self.second,KEY,SECOND); self.complete(); self.seal()
         with self.assertRaises(ValueError): self.seal()
         with self.assertRaises(ValueError): c.verify_start(self.second,KEY,SECOND)
 
@@ -332,6 +336,51 @@ class LineageTests(unittest.TestCase):
         with self.assertRaises(ValueError): prep(target,api,SECOND)
         api.download.assert_not_called(); self.assertEqual(list(target.iterdir()),[])
 
+
+    def test_started_marker_prevents_second_invocation_without_state_change(self):
+        c.begin_scanner(self.second,KEY,SECOND)
+        with self.assertRaisesRegex(ValueError,'already started'):
+            c.begin_scanner(self.second,KEY,SECOND)
+        self.assertFalse((self.second/c.COMPLETION).exists())
+
+    def test_completion_without_start_proof_rejected(self):
+        with self.assertRaises(OSError): self.complete()
+        self.assertFalse((self.second/c.COMPLETION).exists())
+
+    def test_tampered_start_marker_prevents_completion(self):
+        c.begin_scanner(self.second,KEY,SECOND)
+        p=self.second/c.STARTED; data=json.loads(p.read_text())
+        data['payload']['restore_mac']='forged'; p.write_text(json.dumps(data))
+        with self.assertRaises(ValueError): self.complete()
+
+    def test_deleted_start_marker_after_completion_prevents_seal(self):
+        c.begin_scanner(self.second,KEY,SECOND); self.complete()
+        (self.second/c.STARTED).unlink()
+        with self.assertRaises(OSError): self.seal()
+        self.assertFalse((self.second/'state.enc').exists())
+
+    def test_start_marker_symlink_rejected_without_writing_target(self):
+        target=self.root/'unrelated'; target.write_text('fixture')
+        (self.second/c.STARTED).symlink_to(target)
+        with self.assertRaises(ValueError): c.begin_scanner(self.second,KEY,SECOND)
+        self.assertEqual(target.read_text(),'fixture')
+
+    def test_bootstrap_with_start_marker_refuses_seal(self):
+        (self.first/'state.enc').unlink(); (self.first/c.STARTED).write_text('invalid')
+        with self.assertRaises(ValueError): c.finish(self.first,self.api1,KEY,FIRST,seal_fn=h.seal)
+
+    def test_scanner_failure_cannot_restart_same_workspace(self):
+        with patch.dict(os.environ,env(SECOND)),patch.object(s,'validate_config'),patch.object(s,'STATE_FILE',self.second/'alert_state.json'),patch.object(s,'MANUAL_STATE_FILE',self.second/'manual_state.json'),patch.object(s,'_run_session',side_effect=RuntimeError('fixture')) as run:
+            with self.assertRaises(RuntimeError): s.main()
+            with self.assertRaisesRegex(ValueError,'already started'): s.main()
+            run.assert_called_once()
+        self.assertTrue((self.second/c.STARTED).exists())
+        self.assertFalse((self.second/c.COMPLETION).exists())
+
+    def test_start_write_failure_prevents_scanner_traffic(self):
+        with patch.dict(os.environ,env(SECOND)),patch.object(s,'validate_config'),patch.object(s,'STATE_FILE',self.second/'alert_state.json'),patch.object(s,'MANUAL_STATE_FILE',self.second/'manual_state.json'),patch.object(s,'_run_session') as run,patch.object(c,'atomic_write',side_effect=OSError('fixture')):
+            with self.assertRaises(OSError): s.main()
+            run.assert_not_called()
 
 class WorkflowTests(unittest.TestCase):
     def test_disabled_template_requires_explicit_gate(self):

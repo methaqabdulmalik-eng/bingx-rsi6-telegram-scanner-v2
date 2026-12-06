@@ -22,3 +22,6 @@ state.enc
 ..session-lineage.json.*.tmp
 .session-complete.json
 ..session-complete.json.*.tmp
+
+.session-started.json
+..session-started.json.*.tmp

@@ -940,11 +940,11 @@ def main():
         # handoff. Local direct use retains its existing strict checkpoint gate.
         cloud_context = None
         if os.getenv("GITHUB_ACTIONS") == "true" or os.getenv("SCANNER_CLOUD_HANDOFF") == "true":
-            from cloud_continuity import Context, verify_start, mark_scanner_complete
+            from cloud_continuity import Context, begin_scanner, mark_scanner_complete
             from session_state import key_from_env
             cloud_context = Context.from_env(os.environ)
             cloud_key = key_from_env(os.getenv("STATE_ENCRYPTION_KEY"))
-            verify_start(STATE_FILE.parent, cloud_key, cloud_context)
+            begin_scanner(STATE_FILE.parent, cloud_key, cloud_context)
         try:
             _alert_checkpoint = SessionCheckpoint(STATE_FILE)
             manual_checkpoint = SessionCheckpoint(MANUAL_STATE_FILE)
