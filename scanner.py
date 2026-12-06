@@ -461,10 +461,11 @@ def telegram_api_request(method, payload=None, timeout=25):
 def send_telegram_alert(
     symbol, timeframe, signal_label, direction, price, detected_at,
     volume_text, candle_time, *, rsi, candle_status, detected_monotonic,
-    destinations=None, on_delivery=None,
+    destinations=None, on_delivery=None, api=None,
 ):
     # signal_label remains in the interface for compatibility; approved display
     # is derived from direction and the unrounded RSI snapshot.
+    api = telegram_api_request if api is None else api
     if destinations is None:
         destinations = [str(TELEGRAM_CHAT_ID), str(TELEGRAM_CHANNEL_ID)]
     destinations = list(dict.fromkeys(destinations))
@@ -504,7 +505,7 @@ def send_telegram_alert(
             break
         _metrics.add("alert_attempt_" + role)
         try:
-            result = telegram_api_request("sendMessage", {
+            result = api("sendMessage", {
                 "chat_id": destination, "text": initial_text, "parse_mode": "HTML",
             })
             message_id = result["message_id"]
@@ -536,7 +537,7 @@ def send_telegram_alert(
             _metrics.add("alert_edit_shutdown_deferred")
             continue
         try:
-            telegram_api_request("editMessageText", {
+            api("editMessageText", {
                 "chat_id": destination, "message_id": message_id,
                 "text": build_message(**fields, sent_at=acknowledged_at, delay_seconds=elapsed),
                 "parse_mode": "HTML",
@@ -613,7 +614,7 @@ def receiver_read_outcome(exc):
     return ReceiverOutcome('fatal', 'invalid_read_response')
 
 
-def telegram_receiver(*, publisher=None, heartbeat=lambda: None, healthy=lambda: None):
+def telegram_receiver(*, publisher=None, heartbeat=lambda: None, healthy=lambda: None, fenced_receiver=None):
     global _telegram_update_offset
     # Production passes one already verified publisher across worker restarts.
     # The offset is reset only at session start, never on a supervised restart.
@@ -647,7 +648,7 @@ def telegram_receiver(*, publisher=None, heartbeat=lambda: None, healthy=lambda:
     if _telegram_stop_event.is_set():
         return ReceiverOutcome('stopped')
     try:
-        if not check_telegram_webhook():
+        if not (fenced_receiver.check_webhook() if fenced_receiver is not None else check_telegram_webhook()):
             return ReceiverOutcome('fatal', 'active_webhook')
     except Exception as exc:
         _metrics.add("webhook_errors")
@@ -665,7 +666,8 @@ def telegram_receiver(*, publisher=None, heartbeat=lambda: None, healthy=lambda:
         if _telegram_stop_event.is_set():
             break
         try:
-            updates = telegram_api_request("getUpdates", payload, timeout=35)
+            updates = (fenced_receiver.poll(publisher) if fenced_receiver is not None
+                       else telegram_api_request("getUpdates", payload, timeout=35))
         except Exception as exc:
             _metrics.add("poll_errors")
             logging.warning("P11 polling failed type=%s", type(exc).__name__)
@@ -686,7 +688,7 @@ def telegram_receiver(*, publisher=None, heartbeat=lambda: None, healthy=lambda:
             heartbeat()
             if not isinstance(updates, list):
                 raise ValueError("Invalid Telegram update list")
-            if updates:
+            if updates and fenced_receiver is None:
                 process_telegram_updates(updates, publisher)
             if not _telegram_stop_event.is_set():
                 publisher.run_one()
@@ -697,7 +699,7 @@ def telegram_receiver(*, publisher=None, heartbeat=lambda: None, healthy=lambda:
     return ReceiverOutcome('stopped')
 
 
-def start_telegram_receiver():
+def start_telegram_receiver(*, fenced_receiver=None):
     global _active_receiver, _telegram_update_offset
     with _receiver_start_lock:
         if _active_receiver is not None and _active_receiver.is_alive():
@@ -707,7 +709,8 @@ def start_telegram_receiver():
             publisher = _session_publisher
             receiver_thread = ReceiverSupervisor(
                 lambda heartbeat, healthy: telegram_receiver(
-                    publisher=publisher, heartbeat=heartbeat, healthy=healthy),
+                    publisher=publisher, heartbeat=heartbeat, healthy=healthy,
+                    **({"fenced_receiver": fenced_receiver} if fenced_receiver is not None else {})),
                 _telegram_stop_event, request_session_stop, _metrics.add)
         else:
             # Compatibility for isolated direct helper callers; main always
@@ -749,7 +752,7 @@ def durable_snapshot(item, ticker_map, ticker_requested_mono):
                 volume_text=observation_volume(item["symbol"], ticker_map, ticker_requested_mono))
 
 
-def process_scan_result(state, item, ticker_map, ticker_requested_mono=None):
+def process_scan_result(state, item, ticker_map, ticker_requested_mono=None, *, alert_api=None):
     """Single-writer active-zone deduplication, with independent destination receipts."""
     if OUTBOX_KEY in state:
         raise OutboxError("Durable queue must be managed by the session coordinator")
@@ -844,7 +847,8 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None):
             raise
 
     try:
-        send_telegram_alert(**fields, destinations=targets, on_delivery=update)
+        send_telegram_alert(**fields, destinations=targets, on_delivery=update,
+                            **({"api": alert_api} if alert_api is not None else {}))
     except FreshnessError:
         raise
     except Exception as exc:
@@ -868,7 +872,7 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None):
     return "partial_delivery"
 
 
-def scan_cycle(state, *, priority=(), deadline=None):
+def scan_cycle(state, *, priority=(), deadline=None, alert_api=None):
 
     cycle_started = time.monotonic()
 
@@ -889,7 +893,8 @@ def scan_cycle(state, *, priority=(), deadline=None):
                 raise OutboxError("Outbox failed; no further dispatch")
             if entry_id is not None and _freshness_policy is not None:
                 _freshness_policy.check(snapshot, entry_session)
-            result = process_scan_result(state, snapshot, {}, None) if entry_id is not None else process_scan_result(state, snapshot, ticker_map, ticker_requested_mono)
+            api_args = {"alert_api": alert_api} if alert_api is not None else {}
+            result = process_scan_result(state, snapshot, {}, None, **api_args) if entry_id is not None else process_scan_result(state, snapshot, ticker_map, ticker_requested_mono, **api_args)
             if entry_id is not None:
                 if outbox.failed:
                     raise OutboxError("Outbox commit failed")
@@ -1069,8 +1074,18 @@ def main():
             _session_publisher = None
 
 
-def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
+def _run_session(run_minutes, pause_seconds, state, manual_checkpoint, *, fenced_runtime=None, max_cycles=None):
     global _session_deadline, _metrics, _session_publisher
+    if fenced_runtime is not None:
+        # Explicit isolated harness only; main never enables this path.
+        if (_alert_checkpoint is not fenced_runtime.session.alert
+                or manual_checkpoint is not fenced_runtime.session.manual
+                or _signal_outbox is None or _signal_outbox.checkpoint is not _alert_checkpoint
+                or _freshness_policy is None or type(max_cycles) is not int or not 1<=max_cycles<=100):
+            raise ValueError("Isolated runtime requires mirrored guards and bounded cycles")
+        _freshness_policy.preflight(_signal_outbox.pending(), state)
+    elif max_cycles is not None:
+        raise ValueError("Cycle limit reserved for isolated runtime")
     run_seconds = max(
         60,
         run_minutes * 60,
@@ -1084,7 +1099,7 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
     _session_deadline = stop_at
     session_started = time.monotonic()
     _session_publisher = ManualPublisher(MANUAL_STATE_FILE, TELEGRAM_ALLOWED_USER_ID,
-                                         TELEGRAM_CHANNEL_ID, telegram_api_request, TelegramRejected,
+                                         TELEGRAM_CHANNEL_ID, (fenced_runtime.manual_api if fenced_runtime is not None else telegram_api_request), TelegramRejected,
                                          metrics=_metrics, checkpoint=manual_checkpoint,
                                          stop_requested=_telegram_stop_event.is_set)
 
@@ -1096,7 +1111,7 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
         pause_seconds,
     )
 
-    receiver_thread = start_telegram_receiver()
+    receiver_thread = start_telegram_receiver(**({"fenced_receiver": fenced_runtime.receiver} if fenced_runtime is not None else {}))
 
     cycle_number = 0
     outbox_failure = None
@@ -1117,7 +1132,8 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
 
             try:
 
-                report = scan_cycle(state, priority=priority, deadline=stop_at)
+                report = scan_cycle(state, priority=priority, deadline=stop_at,
+                                    **({"alert_api": fenced_runtime.alert_api} if fenced_runtime is not None else {}))
                 priority = report.next_priority
                 if report.stop_reason in ("shared_cooldown", "systemic_failures") or not report.results:
                     outage_streak += 1
@@ -1129,7 +1145,10 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
                 outage_streak += 1
                 _metrics.add("cycle_errors")
                 logging.error("Scan cycle %s failed; scanner will retry. type=%s", cycle_number, type(exc).__name__)
-                if _signal_outbox is not None and _session_stop_event.is_set():
+                if fenced_runtime is not None:
+                    request_session_stop()
+                    outbox_failure = exc
+                elif _signal_outbox is not None and _session_stop_event.is_set():
                     outbox_failure = exc
 
             elapsed = (
@@ -1140,7 +1159,7 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
                 stop_at - time.monotonic()
             )
 
-            if remaining <= 0:
+            if remaining <= 0 or (max_cycles is not None and cycle_number >= max_cycles):
                 break
 
             cooldown = _bingx_client.snapshot()["cooldown_remaining_seconds"]
@@ -1173,7 +1192,11 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
             # a stopped receiver is not a clean handoff or successful session.
             raise ReceiverFailure("Manual receiver supervision failed; explicit recovery required")
         logging.info("Scanner session finished; local state saved and receiver stopped.")
-        publish_session_report(time.monotonic() - session_started)
+        if fenced_runtime is None:
+            publish_session_report(time.monotonic() - session_started)
+        else:
+            # Admin notification lacks logical identity; no unguarded fallback.
+            logging.info("Isolated session report: %s", json.dumps(_metrics.snapshot(_bingx_client.snapshot(), time.monotonic()-session_started), sort_keys=True, allow_nan=False))
 
 
 def publish_session_report(elapsed):

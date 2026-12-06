@@ -1,0 +1,191 @@
+"""F.3.6 isolated runtime adapters; no production entry point or live provider.
+Trusted injected transports only. Never grant ownership or replay by themselves.
+"""
+import math
+import threading
+import time
+import requests
+from disaster_recovery import VaultError
+from fenced_vault import _payload
+from recovery_policy import FreshnessPolicy
+
+
+class RetryDeferred(VaultError):
+    def __init__(self, seconds):
+        super().__init__('Durable retry cooldown active')
+        self.seconds=seconds
+
+
+def retry_api(session, stream, transport, rejected_type):
+    """Strict logical operation adapter preserving confirmed rejection semantics.
+
+    Transport must be the trusted injected fake or a future audited classifier.
+    Unknown exceptions remain exposed and poison the session; no automatic retry.
+    """
+    if stream not in ('alert','manual'):
+        raise VaultError('Invalid stream')
+    def guarded(method,payload=None,timeout=25):
+        try:
+            with session._lock:
+                session._check()
+                if session.stop_requested(): raise VaultError('Session stopping')
+                frozen=_payload(method,payload)
+                op=session.store.begin_logical(session.lease,stream,method,frozen,session.root,session._anchors,allow_retry=True)
+            session.store.gate(session.lease,op,method,frozen)
+            session.store.verify_exposed(session.lease,op,method,frozen)
+            with session._lock:
+                session._check()
+                if session.stop_requested(): raise VaultError('Session stopping before transport')
+                if stream=='alert' and method=='sendMessage':
+                    # Re-evaluate age after independent intent/gate commits.
+                    raw=session.alert.verify()[1]
+                    from operation_identity import alert_text
+                    matches=[r for r in raw.get('deliveries',{}).values()
+                             if r['destinations'].get(str(frozen['chat_id']),{}).get('status')=='in_flight'
+                             and alert_text(r)==frozen['text']]
+                    if len(matches)!=1: raise VaultError('Alert intent changed before transport')
+                    FreshnessPolicy().check(matches[0]['snapshot'],matches[0]['session'])
+        except RetryDeferred as exc:
+            # Internal deferral: no request was made. Preserve caller's pending state.
+            raise rejected_type(429,exc.seconds) from None
+        except Exception as exc:
+            with session._lock: session._fail()
+            raise VaultError("Guard failed before transport; review required") from exc
+        try:
+            result=transport(method,frozen)
+        except (rejected_type, requests.exceptions.ConnectTimeout) as exc:
+            try:
+                code=exc.code if isinstance(exc,rejected_type) else 0
+                delay=exc.retry_after if isinstance(exc,rejected_type) else 0
+                delay=session.store.record_rejection(session.lease,op,code=code,retry_after=delay)
+            except Exception as save_exc:
+                with session._lock: session._fail()
+                raise VaultError("Rejection evidence not confirmed") from save_exc
+            # Preserve original type for P11 connection backoff; explicit rejection
+            # receives at least the independently persisted cooldown.
+            if isinstance(exc,rejected_type): raise rejected_type(code,delay) from None
+            raise
+        except Exception:
+            with session._lock: session._fail()
+            raise
+        try:
+            session.store.acknowledge(session.lease,op,result)
+            return result
+        except Exception as exc:
+            with session._lock: session._fail()
+            raise VaultError("Acknowledgement not confirmed") from exc
+    return guarded
+
+
+class FencedReceiver:
+    """One polling worker, exact fresh batch permit, no durable offset replay.
+
+    A poll with offset acknowledges prior updates, not its returned batch.
+    After restart/empty batch/lost response use no offset (safe redelivery).
+    Store only numeric update identifiers in the mirrored manual checkpoint.
+    No webhook mutation or negative/arbitrary offsets.
+    """
+    def __init__(self,session,transport,*,clock=time.monotonic):
+        self.session,self.transport,self.clock=session,transport,clock
+        self._lock=threading.Lock()
+        self._permit=None
+        self._webhook_clear=False
+        # A second receiver in the same trusted adapter is forbidden.
+        with session._lock:
+            if getattr(session,'_receiver_bound',False): raise VaultError('Receiver already bound')
+            try:
+                session._check()
+                self.token=session.store.register_receiver(session.lease,session.root,session._anchors)
+            except Exception:
+                session._fail()
+                raise
+            session._receiver_bound=True
+
+    def _check(self, proof=None):
+        self.session._check()
+        if self.session.stop_requested(): raise VaultError('Receiver stopping')
+        self.session.store.verify_receiver(self.session.lease,self.token,self.session.root,self.session._anchors,proof=proof)
+
+    def check_webhook(self):
+        if not self._lock.acquire(blocking=False): raise VaultError('Receiver busy')
+        try:
+            self._webhook_clear=False
+            self._permit=None  # supervised worker restart must fetch afresh
+            try:
+                with self.session._lock: self._check()
+            except Exception as exc:
+                with self.session._lock: self.session._fail()
+                raise VaultError('Webhook guard failed') from exc
+            result=self.transport('getWebhookInfo',{})
+            try:
+                with self.session._lock: self._check()
+                if not isinstance(result,dict) or not isinstance(result.get('url'),str):
+                    raise VaultError('Invalid webhook status')
+            except Exception as exc:
+                with self.session._lock: self.session._fail()
+                raise VaultError('Webhook response not safely verified') from exc
+            self._webhook_clear=result['url']==''
+            return self._webhook_clear
+        finally: self._lock.release()
+
+    def poll(self,publisher):
+        if not self._lock.acquire(blocking=False): raise VaultError('Receiver busy')
+        try:
+            try:
+                with self.session._lock:
+                    self._check()
+                    if not self._webhook_clear: raise VaultError('Webhook not verified clear')
+                    if publisher.checkpoint is not self.session.manual:
+                        raise VaultError('Receiver checkpoint not mirrored')
+                    timeout=publisher.poll_timeout()
+                    if type(timeout) is not int or not 0<=timeout<=20: raise VaultError('Invalid polling timeout')
+                    payload={'timeout':timeout,'allowed_updates':['message']}
+                    if self._permit is not None:
+                        proof,stamp=self._permit
+                        age=self.clock()-stamp
+                        if math.isfinite(age) and 0<=age<=60:
+                            self._check(proof)
+                            age=self.clock()-stamp
+                            if math.isfinite(age) and 0<=age<=60:
+                                payload['offset']=proof['next_offset']
+                    self._permit=None # never reuse an old permit after error/empty/restart
+                    started=self.clock()
+            except Exception as exc:
+                with self.session._lock: self.session._fail()
+                raise VaultError('Receiver guard failed before poll') from exc
+            # Only transport exceptions are allowed to retain network classification.
+            updates=self.transport('getUpdates',payload)
+            try:
+                with self.session._lock:
+                    self._check()
+                    if (not isinstance(updates,list) or len(updates)>100
+                            or any(not isinstance(u,dict) or type(u.get('update_id')) is not int
+                                   or not 0<u['update_id']<2**63-1
+                                   or u['update_id']<payload.get('offset',0) for u in updates)):
+                        raise VaultError('Invalid polling batch')
+                    ids=[u['update_id'] for u in updates]
+                    if len(ids)!=len(set(ids)): raise VaultError('Duplicate update identifier in batch')
+                    if updates:
+                        publisher.ingest(updates,record_offset=True)
+                        proof=self.session.manual.verify()[1]['manual']['receiver_batch']
+                        if proof != {'next_offset':max(ids)+1,'update_ids':sorted(ids)}:
+                            raise VaultError('Batch not independently committed')
+                        self._permit=(proof,started)
+            except Exception as exc:
+                with self.session._lock: self.session._fail()
+                raise VaultError('Receiver batch not safely accepted') from exc
+            return updates
+        finally: self._lock.release()
+
+
+class IsolatedRuntime:
+    """Explicit finite-session harness dependencies; never selected by main.
+
+    Caller supplies synthetic transport and synthetic market fixtures, owns the
+    workspace lock and uses shared stop events. No provider selection here.
+    """
+    def __init__(self,session,transport,rejected_type):
+        self.session=session
+        self.alert_api=retry_api(session,'alert',transport,rejected_type)
+        self.manual_api=retry_api(session,'manual',transport,rejected_type)
+        self.receiver=FencedReceiver(session,transport)

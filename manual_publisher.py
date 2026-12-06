@@ -59,6 +59,15 @@ class ManualPublisher:
                 m['channel'] != self.channel or not isinstance(m['records'], dict) or
                 not finite(m['cooldown_until'])):
             raise ValueError('Manual checkpoint configuration mismatch or corruption')
+        if 'receiver_batch' in m:
+            proof=m['receiver_batch']
+            if (not isinstance(proof,dict) or set(proof)!={'next_offset','update_ids'}
+                    or not isinstance(proof['update_ids'],list) or not 1<=len(proof['update_ids'])<=100
+                    or any(not positive_int(i) or i>=2**63-1 for i in proof['update_ids'])
+                    or sorted(set(proof['update_ids']))!=proof['update_ids']
+                    or type(proof['next_offset']) is not int
+                    or proof['next_offset']!=proof['update_ids'][-1]+1):
+                raise ValueError('Invalid durable receiver batch')
         for k, r in m['records'].items():
             if (not isinstance(r, dict) or not positive_int(r['message_id']) or
                     k != str(r['message_id']) or r['status'] not in STATUSES or
@@ -77,7 +86,7 @@ class ManualPublisher:
             save_checkpoint(self.path, candidate)
         self.state = candidate
 
-    def ingest(self, updates):
+    def ingest(self, updates, *, record_offset=False):
         """Persist accepted source IDs before advancing the caller's polling offset."""
         if self.checkpoint is not None:
             self.checkpoint.verify()  # do not acknowledge offsets against lost state
@@ -122,6 +131,12 @@ class ManualPublisher:
                         r['ready_at'] = ready
             changed = True
             accepted += 1
+        if record_offset and max_id is not None:
+            # Same atomic mirrored save as accepted source IDs, even for ignored
+            # or already-known updates. No message contents stored.
+            candidate['manual']['receiver_batch'] = {'next_offset':max_id+1,
+                'update_ids':sorted({u['update_id'] for u in updates})}
+            changed = True
         if changed:
             self.commit(candidate)
             if self.metrics is not None:

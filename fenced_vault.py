@@ -24,6 +24,7 @@ from disaster_recovery import Receipt, VaultError
 from session_state import NAMES, MAX_BYTES, seal, restore
 from state_store import canonical, digest, latest, session_lock
 
+MAX_RETRY_ATTEMPTS = 4
 MAX_JOURNAL = 4096  # reference bound; no eviction
 MAX_PAYLOAD = 32768
 MAX_HEAD = 64 * 1024 * 1024
@@ -275,7 +276,7 @@ class FencedVault:
             head['journal'][operation] = dict(epoch=lease.epoch,method=method,payload=payload,status='intent',receipts=[])
             return self._write(db,old,head,valid_until=head['owner']['expires_at'])
 
-    def begin_logical(self, lease, stream, method, payload, root, previous):
+    def begin_logical(self, lease, stream, method, payload, root, previous, *, allow_retry=False):
         """Atomically bind the identity to the authenticated mirrored state."""
         from operation_identity import resolve, operation_id, reject_overlap
         payload = _payload(method,payload)
@@ -288,18 +289,63 @@ class FencedVault:
             checkpoints = {n:latest(root/n)[1] for n in NAMES[::2]}
             identity = resolve(stream,method,payload,checkpoints,head['journal'])
             operation = operation_id(self.scope,identity)
-            if operation in head['journal'] or len(head['journal']) >= MAX_JOURNAL:
-                raise VaultError('Duplicate or full logical journal')
-            reject_overlap(identity,head['journal'])
+            existing = head['journal'].get(operation)
+            name = NAMES[0] if stream == 'alert' else NAMES[2]
+            if existing is not None:
+                if (not allow_retry or existing.get('retry_policy') is not True
+                        or existing['epoch'] != lease.epoch or existing['status'] != 'rejected'
+                        or existing['identity'] != identity or existing['method'] != method
+                        or canonical(existing['payload']) != canonical(payload)
+                        or not existing['rejections'][-1]['retryable']
+                        or len(existing['rejections']) >= MAX_RETRY_ATTEMPTS
+                        or previous[name][0] <= existing['attempt_anchor'][0]):
+                    raise VaultError('Logical retry not authorized')
+                remaining = existing['rejections'][-1]['not_before_ms'] - self._now(head)
+                if remaining > 0:
+                    from fenced_runtime import RetryDeferred
+                    raise RetryDeferred((remaining+999)//1000)
+            elif len(head['journal']) >= MAX_JOURNAL:
+                raise VaultError('Full logical journal')
+            reject_overlap(identity,{k:v for k,v in head['journal'].items() if k!=operation})
             # A legacy alert/confirmation may not have a recoverable identity.
             # Refuse strict traffic rather than guessing which episode it was.
             if any(not row.get('identity') for row in head['journal'].values()):
                 raise VaultError('Legacy journal requires migration review')
             if _anchors(root) != previous:
                 raise VaultError('Checkpoint changed during logical intent')
-            head['journal'][operation] = dict(epoch=lease.epoch,method=method,payload=payload,status='intent',receipts=[],identity=identity)
+            if existing is not None:
+                existing.update(status='intent',attempt_anchor=previous[name])
+            else:
+                head['journal'][operation] = dict(epoch=lease.epoch,method=method,payload=payload,status='intent',receipts=[],identity=identity)
+                if allow_retry:
+                    head['journal'][operation].update(retry_policy=True,rejections=[],attempt_anchor=previous[name])
             self._write(db,old,head,valid_until=head['owner']['expires_at'])
         return operation
+
+    def record_rejection(self, lease, operation, *, code, retry_after):
+        """Trusted isolated transport evidence only; never infer from timeout/5xx.
+
+        Code 0 means verified pre-connection timeout; 4xx means explicit rejection.
+        Only 0/429 may be retried, same logical identity, bounded attempts.
+        """
+        if (type(code) is not int or not (code==0 or 400<=code<500)
+                or type(retry_after) is not int or not 0<=retry_after<=86400):
+            raise VaultError('Invalid confirmed rejection evidence')
+        with self._tx() as db:
+            old,head=self._read(db)
+            now=self._owner(head,lease,active=False)
+            row=head['journal'].get(operation)
+            if (not row or row['epoch']!=lease.epoch or row['status']!='exposed'
+                    or row.get('retry_policy') is not True):
+                raise VaultError('No exposed retry-enabled intent')
+            history=row['rejections']
+            if len(history)>=MAX_RETRY_ATTEMPTS:
+                raise VaultError('Retry budget exceeded')
+            delay=max(retry_after, 2**(len(history)+1))
+            history.append(dict(code=code,retryable=code in (0,429),not_before_ms=now+delay*1000))
+            row['status']='rejected'
+            self._write(db,old,head)
+            return delay
 
     def gate(self, lease, operation, method, payload):
         with self._tx() as db:
@@ -384,6 +430,39 @@ class FencedVault:
             if head['owner']['root'] != str(self._outside(root)):
                 raise VaultError('Mirror workspace mismatch')
             return head['anchors']
+
+    def register_receiver(self, lease, root, previous):
+        """Bind one receiver to an owned epoch, not merely one Python object."""
+        root=self._outside(root)
+        with self._tx() as db:
+            old,head=self._read(db)
+            self._owner(head,lease)
+            owner=head['owner']
+            if (owner['root']!=str(root) or head['anchors']!=previous
+                    or _anchors(root)!=previous or owner.get('receiver') is not None):
+                raise VaultError('Receiver ownership already bound or checkpoint mismatch')
+            token=secrets.token_hex(32)
+            owner['receiver']=token
+            self._write(db,old,head,valid_until=owner['expires_at'])
+        return token
+
+    def verify_receiver(self, lease, token, root, previous, *, proof=None):
+        """Guard a read/acknowledging poll against exact mirrored state.
+
+        Not atomic with external transport, and not a provider-side fence.
+        Caller also enforces fresh, single-use proof from this receiver.
+        """
+        root=self._outside(root)
+        with self._tx() as db:
+            _,head=self._read(db)
+            self._owner(head,lease)
+            owner=head['owner']
+            if (owner['root']!=str(root) or head['anchors']!=previous
+                    or _anchors(root)!=previous or not isinstance(token,str)
+                    or not hmac.compare_digest(token,owner.get('receiver',''))):
+                raise VaultError('Receiver fence rejected')
+            if proof is not None and latest(root/NAMES[2])[1]['manual'].get('receiver_batch')!=proof:
+                raise VaultError('Offset proof not independently mirrored')
 
     def recovery_evidence(self, expected):
         """Read exact pinned snapshot and journal; never create a runnable workspace."""
