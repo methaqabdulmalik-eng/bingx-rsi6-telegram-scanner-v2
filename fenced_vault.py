@@ -41,14 +41,20 @@ def _sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def _anchors(root):
-    result = {}
+def _verified_checkpoints(root):
+    """Use the exact same verified reads for anchors and logical evidence."""
+    result, checkpoints = {}, {}
     for name in NAMES[::2]:
         gen, state, repair = latest(root/name)
         if gen <= 0 or repair or not (root/(name+'.bak')).is_file():
             raise VaultError('Incomplete checkpoint pair')
         result[name] = [gen, digest(gen, state)]
-    return result
+        checkpoints[name] = state
+    return result, checkpoints
+
+
+def _anchors(root):
+    return _verified_checkpoints(root)[0]
 
 
 def _progress(current, previous):
@@ -103,12 +109,15 @@ class FencedVault:
     authoritative provider clock, authenticated server operations and pinned head.
     No migration from ReferenceVault or automatic recovery of abandoned owner.
     """
-    def __init__(self, path, scope, key, *, clock=None):
+    def __init__(self, path, scope, key, *, clock=None, compact_head=False):
         self.path = Path(path).absolute()
         if not isinstance(scope, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', scope):
             raise VaultError('Invalid scope')
         if not isinstance(key, bytes) or len(key) != 32:
             raise VaultError('Invalid key')
+        if type(compact_head) is not bool:
+            raise VaultError('Invalid compact head option')
+        self.compact_head = compact_head
         self.scope = scope
         self.key = hmac.new(key, b'F.3 ownership\0'+scope.encode('ascii'), hashlib.sha256).digest()
         self.snapshot_key = hmac.new(self.key, b'checkpoint', hashlib.sha256).digest()
@@ -136,9 +145,8 @@ class FencedVault:
         return f'F.3/{self.scope}/{rev}'.encode('ascii')
 
     def _encode(self, head, rev):
-        data = canonical(head)
-        if len(data) > MAX_HEAD:
-            raise VaultError('Reference head capacity exceeded')
+        from head_codec import pack
+        data = pack(canonical(head), MAX_HEAD, compact=self.compact_head)
         nonce = secrets.token_bytes(12)
         return nonce + AESGCM(self.key).encrypt(nonce, data, self._aad(rev))
 
@@ -162,7 +170,9 @@ class FencedVault:
         receipt = Receipt(rev, sha)
         if not isinstance(blob, bytes) or not 28 <= len(blob) <= MAX_HEAD+28 or _sha(blob) != sha:
             raise VaultError('Head digest mismatch')
-        head = json.loads(AESGCM(self.key).decrypt(blob[:12], blob[12:], self._aad(rev)))
+        from head_codec import unpack
+        # Authenticate before any decompression, with a strict decoded-size cap.
+        head = json.loads(unpack(AESGCM(self.key).decrypt(blob[:12], blob[12:], self._aad(rev)), MAX_HEAD))
         if head.get('version') != 1 or head.get('scope') != self.scope:
             raise VaultError('Head schema mismatch')
         return receipt, head
@@ -184,14 +194,14 @@ class FencedVault:
         return new
 
     @classmethod
-    def create(cls, path, scope, key, root, *, clock=None):
+    def create(cls, path, scope, key, root, *, clock=None, compact_head=False):
         root = Path(root).resolve(); path = Path(path).absolute()
         if path.resolve().is_relative_to(root):
             raise VaultError('Store inside runner')
         with session_lock(root/'.scanner-session.lock'):
             fd = os.open(path, os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW, 0o600)
             os.close(fd)
-            store = cls(path,scope,key,clock=clock)
+            store = cls(path,scope,key,clock=clock,compact_head=compact_head)
             snapshot = seal(root,store.snapshot_key,scope+'/f3',1)
             head = dict(version=1,scope=scope,epoch=0,owner=None,clock=store._now(),snapshot_revision=1,
                         snapshot=base64.b64encode(snapshot).decode('ascii'), anchors=_anchors(root),journal={})
@@ -286,9 +296,9 @@ class FencedVault:
         with self._tx() as db:
             old,head = self._read(db)
             self._owner(head,lease)
-            if head['owner']['root'] != str(root) or previous != head['anchors'] or _anchors(root) != previous:
+            anchors, checkpoints = _verified_checkpoints(root)
+            if head['owner']['root'] != str(root) or previous != head['anchors'] or anchors != previous:
                 raise VaultError('Logical intent checkpoint mismatch')
-            checkpoints = {n:latest(root/n)[1] for n in NAMES[::2]}
             identity = resolve(stream,method,payload,checkpoints,head['journal'])
             blocked=checkpoints[NAMES[0]].get('signal_quarantine',{}).get('blocked',{})
             if ((identity['kind']=='alert' and identity['key'] in blocked)
@@ -538,10 +548,11 @@ class FencedVault:
                 raise VaultError('Mirror requires exactly one checkpoint advance')
             revision = old.revision+1
             blob = seal(root,self.snapshot_key,self.scope+'/f3',revision)
-            if _anchors(root) != anchors:
+            sealed_anchors, checkpoints = _verified_checkpoints(root)
+            if sealed_anchors != anchors:
                 raise VaultError('Checkpoint changed during mirror')
             from operation_identity import mark_settled
-            mark_settled(head['journal'],{n:latest(root/n)[1] for n in NAMES[::2]},anchors)
+            mark_settled(head['journal'],checkpoints,anchors)
             if _anchors(root) != anchors:
                 raise VaultError('Checkpoint changed during receipt matching')
             head.update(snapshot_revision=revision,snapshot=base64.b64encode(blob).decode('ascii'),anchors=anchors)

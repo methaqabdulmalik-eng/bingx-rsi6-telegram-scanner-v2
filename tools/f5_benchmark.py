@@ -25,7 +25,7 @@ def stats(values):
     return {'n':len(ordered),'mean_ms':sum(ordered)*1000/len(ordered),'p50_ms':q(.5),'p95_ms':q(.95),'p99_ms':q(.99),'max_ms':q(1)}
 
 
-def run(pairs, signals, latency_ms, limit):
+def run(pairs, signals, latency_ms, limit, *, compact_head=False):
     if not 1<=pairs<=1000 or not 0<=signals<=min(pairs,128) or not 0<=latency_ms<=100 or not 1<=limit<=256:
         raise ValueError('Invalid bounded synthetic scenario')
     # Explicit synthetic config for import only, never inherited credentials.
@@ -77,7 +77,7 @@ def run(pairs, signals, latency_ms, limit):
         return {'message_id':payload.get('message_id',len(sent))}
     with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
         root=Path(d); source=root/'source'; source.mkdir(); initialize(source,123,'-100456'); runner=root/'runner'; runner.mkdir()
-        store,pin=FencedVault.create(root/'vault','benchmark/synthetic',bytes(range(32)),source)
+        store,pin=FencedVault.create(root/'vault','benchmark/synthetic',bytes(range(32)),source, **({'compact_head': True} if compact_head else {}))
         lease,_=store.claim(runner,pin,ttl_ms=3600000)
         stack.enter_context(ss.session_lock(runner/'.scanner-session.lock'))
         stop=threading.Event(); session=MirroredSession(store,lease,runner,stop_requested=stop.is_set,request_stop=stop.set)
@@ -130,12 +130,12 @@ def run(pairs, signals, latency_ms, limit):
                 or sent.count('sendMessage')!=2*signals or sent.count('editMessageText')!=2*signals
                 or len(state['zones'])!=signals):
             raise RuntimeError('Synthetic coverage or receipt gate failed')
-        return {'pairs':pairs,'signals':signals,'latency_ms':latency_ms,'limit':limit,'workers':4,'cycles':cycles,'unique_pairs':len(seen),'wall_seconds':elapsed,'cpu_seconds':cpu,'peak_rss_kib':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,'db_bytes':store.path.stat().st_size,'checkpoint_bytes':sum(p.stat().st_size for p in runner.glob('*.json*')),'journal_rows':len(journal),'pending':pending,'first_send_before_final_scan':first_send is not None and first_send<final_scan,'first_send_ms':None if first_send is None else (first_send-start)*1000,'stage_stats':{k:stats(v) for k,v in times.items()},'byte_counters':dict(counters),'metrics':metrics.snapshot({},elapsed)}
+        return {'compact_head':compact_head,'pairs':pairs,'signals':signals,'latency_ms':latency_ms,'limit':limit,'workers':4,'cycles':cycles,'unique_pairs':len(seen),'wall_seconds':elapsed,'cpu_seconds':cpu,'peak_rss_kib':resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,'db_bytes':store.path.stat().st_size,'checkpoint_bytes':sum(p.stat().st_size for p in runner.glob('*.json*')),'journal_rows':len(journal),'pending':pending,'first_send_before_final_scan':first_send is not None and first_send<final_scan,'first_send_ms':None if first_send is None else (first_send-start)*1000,'stage_stats':{k:stats(v) for k,v in times.items()},'byte_counters':dict(counters),'metrics':metrics.snapshot({},elapsed)}
 
 
 def main():
-    ap=argparse.ArgumentParser(); ap.add_argument('--pairs',type=int,required=True); ap.add_argument('--signals',type=int,required=True); ap.add_argument('--latency-ms',type=int,default=5); ap.add_argument('--limit',type=int,default=64); args=ap.parse_args()
+    ap=argparse.ArgumentParser(); ap.add_argument('--pairs',type=int,required=True); ap.add_argument('--signals',type=int,required=True); ap.add_argument('--latency-ms',type=int,default=5); ap.add_argument('--limit',type=int,default=64); ap.add_argument('--compact-head',action='store_true'); args=ap.parse_args()
     logging.disable(logging.CRITICAL)
-    print(json.dumps(run(args.pairs,args.signals,args.latency_ms,args.limit),indent=2,allow_nan=False))
+    print(json.dumps(run(args.pairs,args.signals,args.latency_ms,args.limit,compact_head=args.compact_head),indent=2,allow_nan=False))
 
 if __name__=='__main__': main()
