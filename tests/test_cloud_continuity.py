@@ -394,7 +394,26 @@ class WorkflowTests(unittest.TestCase):
         text=(Path(__file__).resolve().parents[1]/'.github/workflows/recovery-ci.yml').read_text()
         self.assertIn('needs: offline-tests',text)
         self.assertIn('retention-days: 1',text)
-        self.assertEqual(text.count('--network none'),3)
+        # The benchmark adds a fourth isolated container invocation.
+        # Verify every invocation individually; a count alone is insufficient.
+        self.assertEqual(text.count('--network none'),4)
+        runs=[]
+        for line in text.splitlines():
+            line=line.strip()
+            if line.startswith('docker run '):
+                runs.append(line)
+            elif runs and runs[-1].endswith(chr(92)):
+                runs[-1]=runs[-1][:-1]+' '+line
+        self.assertEqual(len(runs),4)
+        for run in runs:
+            for flag in ('--network none','--read-only','--cap-drop ALL',
+                         '--security-opt no-new-privileges','--user 65534:65534',
+                         'dst=/workspace,readonly'):
+                self.assertIn(flag,run)
+            self.assertNotIn('--privileged',run)
+            self.assertNotIn('docker.sock',run)
+        self.assertEqual(sum('python -m tools.f54b_benchmark --repeats 2' in run
+                             for run in runs),1)
         self.assertNotIn('secrets.',text)
         self.assertNotIn('scanner.py',text)
         self.assertNotIn('schedule:',text)
