@@ -224,7 +224,7 @@ class IsolatedRuntime:
     Caller supplies synthetic transport and synthetic market fixtures, owns the
     workspace lock and uses shared stop events. No provider selection here.
     """
-    def __init__(self,session,transport,rejected_type,*,isolate_stale=False,pressure_limit=None,shared_cooldown=False,read_rejected_type=None,journal_reserve=None,protect_journal=False):
+    def __init__(self,session,transport,rejected_type,*,isolate_stale=False,pressure_limit=None,shared_cooldown=False,read_rejected_type=None,journal_reserve=None,protect_journal=False,atomic_fifo_completion=False):
         if type(isolate_stale) is not bool: raise ValueError('Explicit isolation flag required')
         if type(shared_cooldown) is not bool or (shared_cooldown and read_rejected_type is None):
             raise ValueError('Shared cooldown requires explicit read rejection classifier')
@@ -237,6 +237,9 @@ class IsolatedRuntime:
             raise ValueError('Journal reserve requires bounded queue admission')
         if type(protect_journal) is not bool or (protect_journal and journal_reserve is None):
             raise ValueError('Protected journal requires explicit reserve')
+        if type(atomic_fifo_completion) is not bool or (atomic_fifo_completion and not protect_journal):
+            raise ValueError('Atomic FIFO completion requires protected journal')
+        self.atomic_fifo_completion=atomic_fifo_completion
         self.protect_journal=protect_journal
         if protect_journal:
             try:

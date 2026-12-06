@@ -753,8 +753,19 @@ def durable_snapshot(item, ticker_map, ticker_requested_mono):
                 volume_text=observation_volume(item["symbol"], ticker_map, ticker_requested_mono))
 
 
-def process_scan_result(state, item, ticker_map, ticker_requested_mono=None, *, alert_api=None):
+def process_scan_result(state, item, ticker_map, ticker_requested_mono=None, *, alert_api=None, _atomic_fifo_completion=False):
     """Single-writer active-zone deduplication, with independent destination receipts."""
+    # Internal opt-in: the sole dispatch writer must immediately commit the
+    # terminal state together with removal of this exact durable FIFO head.
+    if type(_atomic_fifo_completion) is not bool or (_atomic_fifo_completion and
+            (_signal_outbox is None or _signal_outbox.checkpoint is not _alert_checkpoint
+             or alert_api is None or _freshness_policy is None)):
+        raise OutboxError("Atomic terminal completion requires guarded durable dispatch")
+
+    def save_terminal():
+        if not _atomic_fifo_completion:
+            save_state(state)
+
     if OUTBOX_KEY in state:
         raise OutboxError("Durable queue must be managed by the session coordinator")
     symbol, timeframe = item["symbol"], item["timeframe"]
@@ -781,7 +792,7 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None, *, 
                              list(e["status"] for e in record["destinations"].values()))
             zones.pop(state_key, None)
             records.pop(state_key, None)
-            save_state(state)
+            save_terminal()
             return "rearmed"
         return "neutral"
     # Old completed zones are backward compatible. Opposite-zone transition
@@ -824,7 +835,7 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None, *, 
     if all(entries[d]["status"] == "acknowledged" for d in configured):
         zones[state_key] = direction
         records.pop(state_key)
-        save_state(state)
+        save_terminal()
         return "duplicate_suppressed"
     targets = [d for d in configured if entries[d]["status"] == "pending"
                and entries[d].get("retry_not_before", 0) <= time.time()]
@@ -870,12 +881,12 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None, *, 
     if all(entries[d]["status"] == "acknowledged" for d in configured):
         zones[state_key] = direction
         records.pop(state_key)
-        save_state(state)
+        save_terminal()
         return "sent"
     return "partial_delivery"
 
 
-def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_stale=False, pressure_limit=None, journal_admit=None, journal_prepare=None):
+def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_stale=False, pressure_limit=None, journal_admit=None, journal_prepare=None, atomic_fifo_completion=False):
 
     cycle_started = time.monotonic()
 
@@ -885,6 +896,10 @@ def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_sta
     # Direct legacy helpers without a session guard retain their test/tool path.
     # Production main always installs the durable coordinator under its lock.
     outbox = _signal_outbox
+    if type(atomic_fifo_completion) is not bool or (atomic_fifo_completion and
+            (outbox is None or outbox.checkpoint is not _alert_checkpoint or alert_api is None
+             or _freshness_policy is None or journal_prepare is None or journal_admit is None)):
+        raise OutboxError("Atomic FIFO completion requires guarded durable dispatch")
     if outbox is None and OUTBOX_KEY in state:
         raise OutboxError("Durable outbox requires the verified session coordinator")
     if isolate_stale:
@@ -940,6 +955,8 @@ def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_sta
             if entry_id is not None and _freshness_policy is not None:
                 _freshness_policy.check(snapshot, entry_session)
             api_args = {"alert_api": alert_api} if alert_api is not None else {}
+            if atomic_fifo_completion and entry_id is not None:
+                api_args["_atomic_fifo_completion"] = True
             result = process_scan_result(state, snapshot, {}, None, **api_args) if entry_id is not None else process_scan_result(state, snapshot, ticker_map, ticker_requested_mono, **api_args)
             if entry_id is not None:
                 if outbox.failed:
@@ -1174,6 +1191,7 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint, *, fenced
     outbox_failure = None
     priority = tuple(tuple(pair) for pair in state.get("scan_priority", []))
     outage_streak = 0
+    loop_completed = False
 
     try:
         while not _session_stop_event.is_set() and time.monotonic() < stop_at:
@@ -1190,7 +1208,7 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint, *, fenced
             try:
 
                 report = scan_cycle(state, priority=priority, deadline=stop_at,
-                                    **({"alert_api": fenced_runtime.alert_api, **({"isolate_stale": True} if getattr(fenced_runtime,"isolate_stale",False) else {}), **({"pressure_limit": fenced_runtime.pressure_limit} if getattr(fenced_runtime,"pressure_limit",None) is not None else {}), **({"journal_admit": fenced_runtime.journal_admit} if getattr(fenced_runtime,"journal_reserve",None) is not None else {}), **({"journal_prepare": fenced_runtime.prepare_replay} if getattr(fenced_runtime,"protect_journal",False) else {})} if fenced_runtime is not None else {}))
+                                    **({"alert_api": fenced_runtime.alert_api, **({"isolate_stale": True} if getattr(fenced_runtime,"isolate_stale",False) else {}), **({"pressure_limit": fenced_runtime.pressure_limit} if getattr(fenced_runtime,"pressure_limit",None) is not None else {}), **({"journal_admit": fenced_runtime.journal_admit} if getattr(fenced_runtime,"journal_reserve",None) is not None else {}), **({"journal_prepare": fenced_runtime.prepare_replay} if getattr(fenced_runtime,"protect_journal",False) else {}), **({"atomic_fifo_completion": True} if getattr(fenced_runtime,"atomic_fifo_completion",False) else {})} if fenced_runtime is not None else {}))
                 priority = report.next_priority
                 if report.stop_reason in ("shared_cooldown", "systemic_failures") or not report.results:
                     outage_streak += 1
@@ -1232,12 +1250,18 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint, *, fenced
 
             if sleep_for:
                 _session_stop_event.wait(sleep_for)
+        loop_completed = True
 
     finally:
         _telegram_stop_event.set()
         receiver_thread.join(timeout=100)
         if receiver_thread.is_alive():
             raise RuntimeError("Manual receiver did not stop; refusing clean handoff")
+        # An interrupted atomic completion can leave the worker's in-memory
+        # zone ahead of the durable FIFO. Never publish that tentative state
+        # in cleanup; the authenticated checkpoint remains the recovery basis.
+        if getattr(fenced_runtime,"atomic_fifo_completion",False) and (outbox_failure is not None or not loop_completed):
+            raise OutboxError("Atomic FIFO completion stopped; explicit recovery required") from outbox_failure
         _, _, manual_repair = manual_checkpoint.verify()
         if manual_repair:
             raise StateRecoveryError("Manual primary requires recovery; refusing clean handoff")
