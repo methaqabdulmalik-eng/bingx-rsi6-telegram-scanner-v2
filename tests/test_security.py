@@ -102,7 +102,7 @@ class SecurityTests(unittest.TestCase):
             os.link(target,p)
             with self.assertRaises(StateRecoveryError): load_checkpoint(p)
     def test_workflow_least_privilege(self):
-        content=(Path(__file__).resolve().parents[1]/'.github/workflows/scan.yml').read_text()
+        content=(Path(__file__).resolve().parents[1]/'docs/P16_production_scan.yml.disabled').read_text()
         self.assertIn('contents: read',content); self.assertIn('persist-credentials: false',content)
         self.assertNotIn('pull_request_target',content)
 

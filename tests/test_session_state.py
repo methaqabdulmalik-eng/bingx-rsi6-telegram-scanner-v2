@@ -130,7 +130,7 @@ class ShutdownTests(unittest.TestCase):
             s._session_stop_event.clear(); s._telegram_stop_event.clear()
     def test_workflow_pins_and_no_plaintext_upload(self):
         import re
-        text=(Path(__file__).resolve().parents[1]/'.github/workflows/scan.yml').read_text()
+        text=(Path(__file__).resolve().parents[1]/'docs/P16_production_scan.yml.disabled').read_text()
         pins=re.findall(r'uses: [^@\s]+@([^\s]+)',text)
         self.assertEqual(len(pins),3); self.assertTrue(all(re.fullmatch('[0-9a-f]{40}',v) for v in pins))
         self.assertIn('path: state.enc',text); self.assertNotIn('actions/cache@',text); self.assertIn('actions: read',text)

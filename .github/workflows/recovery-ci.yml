@@ -1,0 +1,29 @@
+name: Recovery offline tests
+
+on:
+  push:
+    branches-ignore:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  offline-tests:
+    runs-on: [self-hosted, linux, x64, bingx-recovery-ci]
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build isolated test environment
+        run: docker build --build-context host-ca=/etc/ssl/certs --tag bingx-recovery-tests --file .github/ci/Dockerfile .
+      - name: Run offline tests
+        run: |
+          docker run --rm --network none --read-only \
+            --tmpfs /tmp:rw,nosuid,nodev \
+            --mount "type=bind,src=${GITHUB_WORKSPACE},dst=/workspace,readonly" \
+            --env PYTHONDONTWRITEBYTECODE=1 \
+            --workdir /workspace \
+            bingx-recovery-tests python -m unittest discover -s tests -v
