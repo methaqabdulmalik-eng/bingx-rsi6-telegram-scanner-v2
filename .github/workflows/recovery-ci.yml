@@ -2,28 +2,51 @@ name: Recovery offline tests
 
 on:
   push:
-    branches-ignore:
-      - main
+    branches:
+      - recovery/r00.4.1
 
 permissions:
   contents: read
 
+concurrency:
+  group: recovery-offline-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   offline-tests:
-    runs-on: [self-hosted, linux, x64, bingx-recovery-ci]
-    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Build isolated test environment
-        run: docker build --build-context host-ca=/etc/ssl/certs --tag bingx-recovery-tests --file .github/ci/Dockerfile .
-      - name: Run offline tests
         run: |
+          set -euo pipefail
+          docker build --pull --tag bingx-recovery-tests --file .github/ci/Dockerfile .
+          docker image inspect --format '{{.Id}}' bingx-recovery-tests
+      - name: Run offline tests and record environment
+        run: |
+          set -euo pipefail
           docker run --rm --network none --read-only \
-            --tmpfs /tmp:rw,nosuid,nodev \
+            --cap-drop ALL --security-opt no-new-privileges \
+            --user 65534:65534 \
+            --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
             --mount "type=bind,src=${GITHUB_WORKSPACE},dst=/workspace,readonly" \
-            --env PYTHONDONTWRITEBYTECODE=1 \
+            --env PYTHONDONTWRITEBYTECODE=1 --env HOME=/tmp \
             --workdir /workspace \
-            bingx-recovery-tests python -m unittest discover -s tests -v
+            bingx-recovery-tests sh -ec '
+              python --version
+              python -c "import sys, socket; assert sys.version_info[:3] == (3, 12, 14); interfaces = socket.if_nameindex(); print(interfaces); assert all(name == \"lo\" for _, name in interfaces)"
+              python -m pip check
+              python -m pip freeze --all
+              python -c "from pathlib import Path; files = list(Path().glob(\"*.py\")) + list(Path(\"tests\").rglob(\"*.py\")) + list(Path(\"tools\").rglob(\"*.py\")); [compile(p.read_bytes(), str(p), \"exec\") for p in files]; print(\"Compiled files:\", len(files))"
+              python -m unittest discover -s tests -v
+            '
+      - name: Verify repository remained unchanged
+        if: always()
+        run: |
+          git diff --exit-code
+          git diff --cached --exit-code
+          test -z "$(git status --porcelain --untracked-files=all)"
