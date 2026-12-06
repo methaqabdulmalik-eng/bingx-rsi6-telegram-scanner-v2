@@ -75,7 +75,8 @@ def next_cycle_delay(pause, outage_streak, cooldown, remaining):
 
 def scan_pairs(symbols, timeframes, scan, *, priority=(), max_workers=4,
                systemic_limit=4, deadline=None, cooldown_remaining=lambda: 0,
-               clock=time.monotonic, on_result=None, stop_requested=lambda: False):
+               clock=time.monotonic, on_result=None, stop_requested=lambda: False,
+               admit=None):
     """One first pass over unique active pairs, then at most one retry pass.
 
     Bounded in-flight work. A shared long cooldown or repeated systemic errors
@@ -115,6 +116,11 @@ def scan_pairs(symbols, timeframes, scan, *, priority=(), max_workers=4,
                     pair = next(queue)
                 except StopIteration:
                     exhausted = True
+                    break
+                # The scheduler is the sole producer. Reserve space for every
+                # submitted result, including those not yet durably accepted.
+                if admit is not None and not admit(len(pending)):
+                    report.stop_reason = "dispatch_backpressure"
                     break
                 report.attempts[pair] = report.attempts.get(pair, 0) + 1
                 pending[pool.submit(_run_pair, scan, pair)] = pair

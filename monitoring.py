@@ -25,6 +25,11 @@ class SessionMetrics:
         with self.lock:
             self.counts["outbox_pending_last"] = depth
 
+    def observe_pressure(self, depth, inflight):
+        with self.lock:
+            self.counts['outbox_reserved_peak'] = max(self.counts['outbox_reserved_peak'],depth+inflight)
+            self.counts['outbox_depth_peak'] = max(self.counts['outbox_depth_peak'],depth)
+
     def acknowledgement(self, destination, seconds):
         with self.lock:
             self.counts['alert_ack_' + destination] += 1

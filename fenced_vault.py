@@ -276,7 +276,7 @@ class FencedVault:
             head['journal'][operation] = dict(epoch=lease.epoch,method=method,payload=payload,status='intent',receipts=[])
             return self._write(db,old,head,valid_until=head['owner']['expires_at'])
 
-    def begin_logical(self, lease, stream, method, payload, root, previous, *, allow_retry=False):
+    def begin_logical(self, lease, stream, method, payload, root, previous, *, allow_retry=False, shared_cooldown=False):
         """Atomically bind the identity to the authenticated mirrored state."""
         from operation_identity import resolve, operation_id, reject_overlap
         payload = _payload(method,payload)
@@ -293,6 +293,8 @@ class FencedVault:
                     or (identity['kind']=='edit' and head['journal'][identity['parent']]['identity']['key'] in blocked)):
                 raise VaultError('Quarantined logical operation requires review')
             operation = operation_id(self.scope,identity)
+            if shared_cooldown:
+                self._check_bot_cooldown(head)
             existing = head['journal'].get(operation)
             name = NAMES[0] if stream == 'alert' else NAMES[2]
             if existing is not None:
@@ -326,7 +328,7 @@ class FencedVault:
             self._write(db,old,head,valid_until=head['owner']['expires_at'])
         return operation
 
-    def record_rejection(self, lease, operation, *, code, retry_after):
+    def record_rejection(self, lease, operation, *, code, retry_after, shared_cooldown=False):
         """Trusted isolated transport evidence only; never infer from timeout/5xx.
 
         Code 0 means verified pre-connection timeout; 4xx means explicit rejection.
@@ -348,8 +350,45 @@ class FencedVault:
             delay=max(retry_after, 2**(len(history)+1))
             history.append(dict(code=code,retryable=code in (0,429),not_before_ms=now+delay*1000))
             row['status']='rejected'
+            if shared_cooldown and code==429:
+                self._extend_bot_cooldown(head,now,delay)
             self._write(db,old,head)
             return delay
+
+    def _check_bot_cooldown(self, head):
+        until=head.get('bot_cooldown_ms',0)
+        if type(until) is not int or until<0:
+            raise VaultError('Invalid shared cooldown')
+        remaining=until-self._now(head)
+        if remaining>0:
+            from dispatch_control import BotCooldownDeferred
+            raise BotCooldownDeferred((remaining+999)//1000)
+
+    def _extend_bot_cooldown(self, head, now, delay):
+        head['bot_cooldown_ms']=max(head.get('bot_cooldown_ms',0),now+delay*1000)
+
+    def check_bot_cooldown(self, lease):
+        with self._tx() as db:
+            _,head=self._read(db)
+            self._owner(head,lease)
+            self._check_bot_cooldown(head)
+
+    def journal_remaining(self, lease):
+        """Advisory headroom, not a reservation against concurrent publishers."""
+        with self._tx() as db:
+            _,head=self._read(db)
+            self._owner(head,lease)
+            return max(0,MAX_JOURNAL-len(head['journal']))
+
+    def record_read_rate_limit(self, lease, retry_after):
+        """Trusted read-side 429; durable, monotonic maximum, no fake send row."""
+        if type(retry_after) is not int or not 0<=retry_after<=86400:
+            raise VaultError('Invalid read cooldown evidence')
+        with self._tx() as db:
+            old,head=self._read(db)
+            now=self._owner(head,lease,active=False)
+            self._extend_bot_cooldown(head,now,max(1,retry_after))
+            return self._write(db,old,head)
 
     def gate(self, lease, operation, method, payload):
         with self._tx() as db:
@@ -451,7 +490,7 @@ class FencedVault:
             self._write(db,old,head,valid_until=owner['expires_at'])
         return token
 
-    def verify_receiver(self, lease, token, root, previous, *, proof=None):
+    def verify_receiver(self, lease, token, root, previous, *, proof=None, shared_cooldown=False):
         """Guard a read/acknowledging poll against exact mirrored state.
 
         Not atomic with external transport, and not a provider-side fence.
@@ -468,6 +507,8 @@ class FencedVault:
                 raise VaultError('Receiver fence rejected')
             if proof is not None and latest(root/NAMES[2])[1]['manual'].get('receiver_batch')!=proof:
                 raise VaultError('Offset proof not independently mirrored')
+            if shared_cooldown:
+                self._check_bot_cooldown(head)
             self._owner(head,lease)
 
     def recovery_evidence(self, expected):

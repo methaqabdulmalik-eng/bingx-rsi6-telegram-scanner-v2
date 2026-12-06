@@ -27,6 +27,7 @@ from manual_publisher import ManualPublisher
 from receiver_supervisor import ReceiverSupervisor, ReceiverOutcome, ReceiverFailure
 from security import METHODS, validate_config, protect_logging
 from monitoring import SessionMetrics, private_summary
+from dispatch_control import BotCooldownDeferred
 import json
 
 
@@ -515,10 +516,10 @@ def send_telegram_alert(
             acknowledged_at = datetime.now(LOCAL_TZ)
         except Exception as exc:
             send_errors.append(destination)
-            confirmed = isinstance(exc, (TelegramRejected, requests.exceptions.ConnectTimeout))
+            confirmed = isinstance(exc, (TelegramRejected, requests.exceptions.ConnectTimeout, BotCooldownDeferred))
             status = "pending" if confirmed else "uncertain"
             _metrics.add("alert_" + status + "_" + role)
-            retry_after = exc.retry_after if isinstance(exc, TelegramRejected) else 0
+            retry_after = exc.retry_after if isinstance(exc, TelegramRejected) else exc.seconds if isinstance(exc, BotCooldownDeferred) else 0
             if on_delivery:
                 on_delivery(destination, status, retry_after=retry_after)
             logging.error("P09 send outcome status=%s type=%s", status, type(exc).__name__)
@@ -874,7 +875,7 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None, *, 
     return "partial_delivery"
 
 
-def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_stale=False):
+def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_stale=False, pressure_limit=None, journal_admit=None):
 
     cycle_started = time.monotonic()
 
@@ -894,6 +895,30 @@ def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_sta
             save_state(state)
     elif state.get("signal_quarantine"):
         raise OutboxError("Quarantine requires explicit review or isolated runtime")
+    if journal_admit is not None and (pressure_limit is None or not callable(journal_admit)):
+        raise OutboxError("Journal pressure requires queue admission")
+    if pressure_limit is not None:
+        from signal_outbox import MAX_ITEMS
+        if (outbox is None or alert_api is None or type(pressure_limit) is not int
+                or not 1 <= pressure_limit <= MAX_ITEMS):
+            raise OutboxError("Backpressure requires guarded outbox and bounded capacity")
+
+    def admit(inflight):
+        try:
+            depth = outbox.depth()
+            _metrics.observe_pressure(depth, inflight)
+            if depth + inflight >= pressure_limit:
+                _metrics.add("outbox_pressure_deferrals")
+                return False
+            if journal_admit is not None and not journal_admit(depth+inflight+1):
+                _metrics.add("journal_pressure_deferrals")
+                return False
+            _metrics.observe_pressure(depth, inflight+1)
+            return True
+        except Exception:
+            request_session_stop()
+            raise
+
     futures = []
     def dispatch(snapshot, entry_id=None, entry_session=None, serialized_entry=None):
         if session_stopping() or (deadline is not None and time.monotonic() >= deadline):
@@ -996,6 +1021,7 @@ def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_sta
             max_workers=MAX_WORKERS, deadline=deadline,
             cooldown_remaining=lambda: _bingx_client.snapshot()["cooldown_remaining_seconds"],
             on_result=enqueue, stop_requested=session_stopping,
+            **({"admit": admit} if pressure_limit is not None else {}),
         )
         logging.info("P06 coverage: validated %s/%s (%.2f%%); missing %s; "
                      "attempted pairs %s; pair attempts %s; first-pass successes %s; recovered %s; unattempted %s; "
@@ -1154,7 +1180,7 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint, *, fenced
             try:
 
                 report = scan_cycle(state, priority=priority, deadline=stop_at,
-                                    **({"alert_api": fenced_runtime.alert_api, **({"isolate_stale": True} if getattr(fenced_runtime,"isolate_stale",False) else {})} if fenced_runtime is not None else {}))
+                                    **({"alert_api": fenced_runtime.alert_api, **({"isolate_stale": True} if getattr(fenced_runtime,"isolate_stale",False) else {}), **({"pressure_limit": fenced_runtime.pressure_limit} if getattr(fenced_runtime,"pressure_limit",None) is not None else {}), **({"journal_admit": fenced_runtime.journal_admit} if getattr(fenced_runtime,"journal_reserve",None) is not None else {})} if fenced_runtime is not None else {}))
                 priority = report.next_priority
                 if report.stop_reason in ("shared_cooldown", "systemic_failures") or not report.results:
                     outage_streak += 1

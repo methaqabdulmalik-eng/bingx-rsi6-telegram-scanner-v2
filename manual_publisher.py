@@ -9,6 +9,7 @@ from pathlib import Path
 
 import requests
 from state_store import load_checkpoint, save_checkpoint
+from dispatch_control import BotCooldownDeferred
 
 STATUSES = {'pending', 'in_flight', 'acknowledged', 'failed', 'uncertain'}
 MAX_ATTEMPTS = 4
@@ -193,6 +194,7 @@ class ManualPublisher:
         outcome = 'uncertain'
         received = []
         delay = 0
+        deferred_before_transport = False
         try:
             response = self.api(method, payload)
             results = [response] if len(ids) == 1 else response
@@ -200,6 +202,10 @@ class ManualPublisher:
                 received = [x['message_id'] for x in results if isinstance(x, dict) and positive_int(x.get('message_id'))]
                 if len(results) == len(ids) == len(received) and len(set(received)) == len(ids):
                     outcome = 'acknowledged'
+        except BotCooldownDeferred as exc:
+            delay = max(1, exc.seconds)
+            outcome = 'pending'
+            deferred_before_transport = True
         except self.rejected_type as exc:
             if exc.code == 429:
                 delay = max(1, exc.retry_after)
@@ -216,6 +222,8 @@ class ManualPublisher:
         now = self.clock()
         for i, key in enumerate(keys):
             r = records[key]
+            if deferred_before_transport:
+                r['attempts'] -= 1  # no transport attempted
             r['status'] = 'failed' if outcome == 'pending' and r['attempts'] >= MAX_ATTEMPTS else outcome
             if outcome == 'acknowledged':
                 r['destination_id'] = received[i]

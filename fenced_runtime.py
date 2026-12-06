@@ -6,6 +6,7 @@ import threading
 import time
 import requests
 from disaster_recovery import VaultError
+from dispatch_control import BotCooldownDeferred
 from fenced_vault import _payload
 from recovery_policy import FreshnessPolicy
 
@@ -16,7 +17,7 @@ class RetryDeferred(VaultError):
         self.seconds=seconds
 
 
-def retry_api(session, stream, transport, rejected_type, *, freshness_policy=None):
+def retry_api(session, stream, transport, rejected_type, *, freshness_policy=None, shared_cooldown=False):
     """Strict logical operation adapter preserving confirmed rejection semantics.
 
     Transport must be the trusted injected fake or a future audited classifier.
@@ -33,7 +34,7 @@ def retry_api(session, stream, transport, rejected_type, *, freshness_policy=Non
                 session._check()
                 if session.stop_requested(): raise VaultError('Session stopping')
                 frozen=_payload(method,payload)
-                op=session.store.begin_logical(session.lease,stream,method,frozen,session.root,session._anchors,allow_retry=True)
+                op=session.store.begin_logical(session.lease,stream,method,frozen,session.root,session._anchors,allow_retry=True, **({"shared_cooldown": True} if shared_cooldown else {}))
             session.store.gate(session.lease,op,method,frozen)
             session.store.verify_exposed(session.lease,op,method,frozen)
             with session._lock:
@@ -51,6 +52,8 @@ def retry_api(session, stream, transport, rejected_type, *, freshness_policy=Non
                 # The final checkpoint/freshness verification itself can consume the lease.
                 session.store.verify_exposed(session.lease,op,method,frozen)
                 if session.stop_requested(): raise VaultError('Session stopping before transport')
+        except BotCooldownDeferred:
+            raise  # no durable intent or transport started
         except RetryDeferred as exc:
             # Internal deferral: no request was made. Preserve caller's pending state.
             raise rejected_type(429,exc.seconds) from None
@@ -63,7 +66,7 @@ def retry_api(session, stream, transport, rejected_type, *, freshness_policy=Non
             try:
                 code=exc.code if isinstance(exc,rejected_type) else 0
                 delay=exc.retry_after if isinstance(exc,rejected_type) else 0
-                delay=session.store.record_rejection(session.lease,op,code=code,retry_after=delay)
+                delay=session.store.record_rejection(session.lease,op,code=code,retry_after=delay, **({"shared_cooldown": True} if shared_cooldown else {}))
             except Exception as save_exc:
                 with session._lock: session._fail()
                 raise VaultError("Rejection evidence not confirmed") from save_exc
@@ -71,6 +74,10 @@ def retry_api(session, stream, transport, rejected_type, *, freshness_policy=Non
             # receives at least the independently persisted cooldown.
             if isinstance(exc,rejected_type): raise rejected_type(code,delay) from None
             raise
+        except BotCooldownDeferred as exc:
+            # A transport cannot attest a pre-admission deferral; effect unknown.
+            with session._lock: session._fail()
+            raise VaultError('Unexpected admission exception from transport') from exc
         except Exception:
             with session._lock: session._fail()
             raise
@@ -91,8 +98,9 @@ class FencedReceiver:
     Store only numeric update identifiers in the mirrored manual checkpoint.
     No webhook mutation or negative/arbitrary offsets.
     """
-    def __init__(self,session,transport,*,clock=time.monotonic):
+    def __init__(self,session,transport,*,clock=time.monotonic,read_rejected_type=None):
         self.session,self.transport,self.clock=session,transport,clock
+        self.read_rejected_type=read_rejected_type
         self._lock=threading.Lock()
         self._permit=None
         self._webhook_clear=False
@@ -107,10 +115,24 @@ class FencedReceiver:
                 raise
             session._receiver_bound=True
 
-    def _check(self, proof=None):
+    def _check(self, proof=None, *, admission=False):
         self.session._check()
         if self.session.stop_requested(): raise VaultError('Receiver stopping')
-        self.session.store.verify_receiver(self.session.lease,self.token,self.session.root,self.session._anchors,proof=proof)
+        self.session.store.verify_receiver(self.session.lease,self.token,self.session.root,self.session._anchors,proof=proof, **({"shared_cooldown": True} if admission and self.read_rejected_type is not None else {}))
+
+    def _read_transport(self, method, payload):
+        if self.read_rejected_type is None:
+            return self.transport(method,payload)
+        try:
+            return self.transport(method,payload)
+        except self.read_rejected_type as exc:
+            if exc.status==429:
+                try:
+                    self.session.store.record_read_rate_limit(self.session.lease,exc.retry_after)
+                except Exception as save_exc:
+                    with self.session._lock: self.session._fail()
+                    raise VaultError('Read cooldown not confirmed') from save_exc
+            raise
 
     def check_webhook(self):
         if not self._lock.acquire(blocking=False): raise VaultError('Receiver busy')
@@ -118,11 +140,15 @@ class FencedReceiver:
             self._webhook_clear=False
             self._permit=None  # supervised worker restart must fetch afresh
             try:
-                with self.session._lock: self._check()
+                with self.session._lock:
+                    self._check(admission=True)
+                    if self.session.stop_requested(): raise VaultError('Receiver stopping before webhook read')
+            except BotCooldownDeferred as exc:
+                raise self.read_rejected_type(429,exc.seconds) from None
             except Exception as exc:
                 with self.session._lock: self.session._fail()
                 raise VaultError('Webhook guard failed') from exc
-            result=self.transport('getWebhookInfo',{})
+            result=self._read_transport('getWebhookInfo',{})
             try:
                 with self.session._lock: self._check()
                 if not isinstance(result,dict) or not isinstance(result.get('url'),str):
@@ -156,17 +182,19 @@ class FencedReceiver:
                                 payload['offset']=proof['next_offset']
                     self._permit=None # never reuse an old permit after error/empty/restart
                     started=self.clock()
-                    self._check(proof if 'offset' in payload else None)
+                    self._check(proof if 'offset' in payload else None, admission=True)
                     if 'offset' in payload:
                         age=self.clock()-stamp
                         if not math.isfinite(age) or not 0<=age<=60:
                             payload.pop('offset')
                     if self.session.stop_requested(): raise VaultError('Receiver stopping before poll')
+            except BotCooldownDeferred as exc:
+                raise self.read_rejected_type(429,exc.seconds) from None
             except Exception as exc:
                 with self.session._lock: self.session._fail()
                 raise VaultError('Receiver guard failed before poll') from exc
             # Only transport exceptions are allowed to retain network classification.
-            updates=self.transport('getUpdates',payload)
+            updates=self._read_transport('getUpdates',payload)
             try:
                 with self.session._lock:
                     self._check()
@@ -196,15 +224,33 @@ class IsolatedRuntime:
     Caller supplies synthetic transport and synthetic market fixtures, owns the
     workspace lock and uses shared stop events. No provider selection here.
     """
-    def __init__(self,session,transport,rejected_type,*,isolate_stale=False):
+    def __init__(self,session,transport,rejected_type,*,isolate_stale=False,pressure_limit=None,shared_cooldown=False,read_rejected_type=None,journal_reserve=None):
         if type(isolate_stale) is not bool: raise ValueError('Explicit isolation flag required')
+        if type(shared_cooldown) is not bool or (shared_cooldown and read_rejected_type is None):
+            raise ValueError('Shared cooldown requires explicit read rejection classifier')
+        from signal_outbox import MAX_ITEMS
+        if pressure_limit is not None and (type(pressure_limit) is not int or not 1<=pressure_limit<=MAX_ITEMS):
+            raise ValueError('Invalid pressure limit')
+        from fenced_vault import MAX_JOURNAL
+        if journal_reserve is not None and (pressure_limit is None or type(journal_reserve) is not int
+                or not 0<=journal_reserve<=MAX_JOURNAL-4):
+            raise ValueError('Journal reserve requires bounded queue admission')
+        self.journal_reserve=journal_reserve
+        self.pressure_limit=pressure_limit
+        self.shared_cooldown=shared_cooldown
         self.isolate_stale=isolate_stale
         self.session=session
         self._transport,self._rejected_type=transport,rejected_type
-        self.alert_api=retry_api(session,'alert',transport,rejected_type)
-        self.manual_api=retry_api(session,'manual',transport,rejected_type)
-        self.receiver=FencedReceiver(session,transport)
+        self.alert_api=retry_api(session,'alert',transport,rejected_type,shared_cooldown=shared_cooldown)
+        self.manual_api=retry_api(session,'manual',transport,rejected_type,shared_cooldown=shared_cooldown)
+        self.receiver=FencedReceiver(session,transport,read_rejected_type=read_rejected_type if shared_cooldown else None)
+
+    def journal_admit(self, observations):
+        """Conservative estimate: up to two sends plus two edits per observation.
+        Manual operations can consume headroom concurrently; hard cap still applies.
+        """
+        return self.session.store.journal_remaining(self.session.lease)>=4*observations+self.journal_reserve
 
     def bind_freshness(self, policy):
         """Bind the same configured scanner policy before starting the harness."""
-        self.alert_api=retry_api(self.session,'alert',self._transport,self._rejected_type,freshness_policy=policy)
+        self.alert_api=retry_api(self.session,'alert',self._transport,self._rejected_type,freshness_policy=policy,shared_cooldown=self.shared_cooldown)

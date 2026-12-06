@@ -118,6 +118,12 @@ class DurableOutbox:
         self._committed = {k: v for k, v in data.items() if k != KEY}
         self._queue = data[KEY]
 
+    def depth(self):
+        """Cheap capacity snapshot; no copying or network I/O."""
+        with self._lock:
+            self._check()
+            return len(self._queue['items'])
+
     def pending(self):
         with self._lock:
             self._check()
