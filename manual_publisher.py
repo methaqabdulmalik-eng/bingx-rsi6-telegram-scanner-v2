@@ -24,7 +24,7 @@ def finite(value):
 
 
 class ManualPublisher:
-    def __init__(self, path, allowed_user, channel, api, rejected_type, clock=time.time, metrics=None):
+    def __init__(self, path, allowed_user, channel, api, rejected_type, clock=time.time, metrics=None, checkpoint=None):
         self.path = Path(path)
         self.allowed_user = allowed_user
         self.channel = str(channel)
@@ -32,9 +32,10 @@ class ManualPublisher:
         self.rejected_type = rejected_type
         self.clock = clock
         self.metrics = metrics
-        self.state = load_checkpoint(self.path)
+        self.checkpoint = checkpoint
+        self.state = checkpoint.load() if checkpoint is not None else load_checkpoint(self.path)
         if 'manual' not in self.state:
-            if self.state != {'zones': {}}:
+            if checkpoint is not None or self.state != {'zones': {}}:
                 raise ValueError('Unexpected manual checkpoint')
             self.state['manual'] = {'owner': allowed_user, 'channel': self.channel,
                                     'records': {}, 'cooldown_until': 0}
@@ -69,11 +70,16 @@ class ManualPublisher:
 
     def commit(self, candidate):
         self.validate(candidate)
-        save_checkpoint(self.path, candidate)
+        if self.checkpoint is not None:
+            self.checkpoint.save(candidate)
+        else:
+            save_checkpoint(self.path, candidate)
         self.state = candidate
 
     def ingest(self, updates):
         """Persist accepted source IDs before advancing the caller's polling offset."""
+        if self.checkpoint is not None:
+            self.checkpoint.verify()  # do not acknowledge offsets against lost state
         if not isinstance(updates, list):
             raise ValueError('Invalid update list')
         candidate = copy.deepcopy(self.state)
@@ -144,6 +150,8 @@ class ManualPublisher:
         """At most one batch per iteration so incoming updates are not starved."""
         keys = self._next_batch()
         if not keys:
+            if self.checkpoint is not None:
+                self.checkpoint.verify()  # detect loss even while idle
             return False
         candidate = copy.deepcopy(self.state)
         records = candidate['manual']['records']

@@ -20,7 +20,7 @@ from market_data import MarketDataError, eligible_contracts, validate_klines, nu
 from rsi_engine import calculate_rsi as wilder_rsi
 from message_formatter import build_message, volume_text as format_volume_snapshot
 from delivery_state import new_record, restore_fields
-from state_store import load_checkpoint, save_checkpoint
+from state_store import load_checkpoint, save_checkpoint, SessionCheckpoint, session_lock, StateRecoveryError
 from manual_publisher import ManualPublisher
 from security import METHODS, validate_config, protect_logging
 from monitoring import SessionMetrics, private_summary
@@ -98,6 +98,8 @@ _session_deadline = None
 _telegram_update_offset = None
 _metrics = SessionMetrics()
 _contract_launch_snapshot = ({}, 0)
+_alert_checkpoint = None
+_session_publisher = None
 
 
 # ============================================================
@@ -135,11 +137,19 @@ def bingx_get(path, params=None):
 # ============================================================
 
 def load_state():
-    return load_checkpoint(STATE_FILE)
+    return _alert_checkpoint.load() if _alert_checkpoint is not None else load_checkpoint(STATE_FILE)
 
 
 def save_state(state):
-    save_checkpoint(STATE_FILE, state)
+    if _alert_checkpoint is None:
+        save_checkpoint(STATE_FILE, state)
+        return
+    try:
+        _alert_checkpoint.save(state)
+    except Exception:
+        logging.error("State checkpoint write or verification failed; stopping session for explicit recovery")
+        request_session_stop()
+        raise
 
 
 # ============================================================
@@ -544,7 +554,7 @@ def telegram_receiver():
     global _telegram_update_offset
     _telegram_update_offset = None  # do not carry old offsets across sessions
     try:
-        publisher = ManualPublisher(MANUAL_STATE_FILE, TELEGRAM_ALLOWED_USER_ID,
+        publisher = _session_publisher or ManualPublisher(MANUAL_STATE_FILE, TELEGRAM_ALLOWED_USER_ID,
                                     TELEGRAM_CHANNEL_ID, telegram_api_request, TelegramRejected, metrics=_metrics)
     except Exception as exc:
         logging.error("P11 manual state unavailable; receiver stopped type=%s", type(exc).__name__)
@@ -580,6 +590,9 @@ def telegram_receiver():
         except Exception as exc:
             # Durable checkpoint failure is fail-closed; never confirm or resend blindly.
             logging.error("P11 manual receiver stopped type=%s", type(exc).__name__)
+            if publisher.checkpoint is not None and publisher.checkpoint.failed:
+                logging.error("Manual checkpoint integrity unavailable; stopping scanner for recovery")
+                request_session_stop()
             return
     logging.info("Telegram private message receiver stopped.")
 
@@ -824,7 +837,7 @@ def session_stopping():
 
 
 def main():
-    global _session_deadline, _metrics
+    global _alert_checkpoint, _session_publisher
 
     try:
         run_minutes = int(os.getenv("RUN_MINUTES", "345"))
@@ -834,6 +847,26 @@ def main():
     validate_config(TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_CHANNEL_ID,
                     TELEGRAM_ALLOWED_USER_ID, run_minutes, pause_seconds)
 
+    # No scanner, polling or delivery may begin until both durable histories
+    # are verified. First initialization is a separate explicitly authorized
+    # state operation (session_state.initialize / manual bootstrap workflow).
+    if STATE_FILE.parent.resolve() != MANUAL_STATE_FILE.parent.resolve():
+        raise StateRecoveryError("Both checkpoints must share the session workspace")
+    with session_lock(STATE_FILE.parent / ".scanner-session.lock"):
+        try:
+            _alert_checkpoint = SessionCheckpoint(STATE_FILE)
+            manual_checkpoint = SessionCheckpoint(MANUAL_STATE_FILE)
+            state = load_state()
+            if "manual" in state:
+                raise StateRecoveryError("Unexpected manual data in alert checkpoint")
+            _run_session(run_minutes, pause_seconds, state, manual_checkpoint)
+        finally:
+            _alert_checkpoint = None
+            _session_publisher = None
+
+
+def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
+    global _session_deadline, _metrics, _session_publisher
     run_seconds = max(
         60,
         run_minutes * 60,
@@ -846,7 +879,9 @@ def main():
     _metrics = SessionMetrics()
     _session_deadline = stop_at
     session_started = time.monotonic()
-    state = load_state()
+    _session_publisher = ManualPublisher(MANUAL_STATE_FILE, TELEGRAM_ALLOWED_USER_ID,
+                                         TELEGRAM_CHANNEL_ID, telegram_api_request, TelegramRejected,
+                                         metrics=_metrics, checkpoint=manual_checkpoint)
 
     logging.info(
         "Starting BingX scanner and Telegram receiver. "
@@ -919,6 +954,9 @@ def main():
         receiver_thread.join(timeout=100)
         if receiver_thread.is_alive():
             raise RuntimeError("Manual receiver did not stop; refusing clean handoff")
+        _, _, manual_repair = manual_checkpoint.verify()
+        if manual_repair:
+            raise StateRecoveryError("Manual primary requires recovery; refusing clean handoff")
         save_state(state)
         logging.info("Scanner session finished; local state saved and receiver stopped.")
         publish_session_report(time.monotonic() - session_started)

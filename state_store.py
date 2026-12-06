@@ -63,7 +63,7 @@ def read_copy(path, *, legacy=False):
                 raise StateRecoveryError('Unversioned backup')
             generation = 0
         else:
-            if not isinstance(metadata, dict) or metadata.get('schema') != 1:
+            if not isinstance(metadata, dict) or type(metadata.get('schema')) is not int or metadata['schema'] != 1:
                 raise StateRecoveryError('Unsupported checkpoint schema')
             generation = metadata.get('generation')
             if type(generation) is not int or generation <= 0 or metadata.get('sha256') != digest(generation, raw):
@@ -144,3 +144,83 @@ def save_checkpoint(path, state):
     payload = encoded(generation + 1, state)
     atomic_write(backup_path(path), payload)
     atomic_write(path, payload)
+
+
+class SessionCheckpoint:
+    """Strict runtime guard; no implicit bootstrap and no silent rollback.
+
+    The backup is written first. A valid backup can repair a lost primary;
+    a primary alone cannot prove that a newer intent was not lost. The
+    workspace must remain trusted and have exactly one session writer.
+    Any integrity or write failure poisons this guard until explicit recovery.
+    """
+    def __init__(self, path):
+        self.path = Path(path)
+        self.failed = False
+        generation, raw, _ = self._read()
+        load_checkpoint(self.path)  # repair primary from the verified backup
+        self.expected = (generation, digest(generation, raw))
+        self.verify()
+
+    def _read(self):
+        if not backup_path(self.path).is_file():
+            raise StateRecoveryError('Verified backup required; restore or explicitly bootstrap state')
+        generation, raw, repair = latest(self.path)
+        if generation <= 0:
+            raise StateRecoveryError('Versioned checkpoint required')
+        return generation, raw, repair
+
+    def verify(self):
+        if self.failed:
+            raise StateRecoveryError('Session checkpoint failed; explicit recovery required')
+        try:
+            generation, raw, repair = self._read()
+            if (generation, digest(generation, raw)) != self.expected:
+                raise StateRecoveryError('Checkpoint changed outside the session writer')
+            return generation, raw, repair
+        except Exception:
+            self.failed = True
+            raise
+
+    def load(self):
+        _, raw, _ = self.verify()
+        return validated(raw)
+
+    def save(self, state):
+        try:
+            generation, _, _ = self.verify()
+            save_checkpoint(self.path, state)
+            new_generation, raw, repair = self._read()
+            if (repair or new_generation != generation + 1 or
+                    digest(new_generation, raw) != digest(new_generation, state)):
+                raise StateRecoveryError('Checkpoint write could not be verified')
+            self.expected = (new_generation, digest(new_generation, raw))
+        except Exception:
+            self.failed = True
+            raise
+
+
+def session_lock(path):
+    """Hold a nonblocking POSIX lock for the entire scanner session.
+
+    Never unlink the lock inode: unlinking could let two writers hold different
+    locks. The parent directory is a trusted, local workspace.
+    """
+    from contextlib import contextmanager
+    @contextmanager
+    def locked():
+        import fcntl
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise StateRecoveryError('Unsafe session lock file')
+            os.fchmod(fd, 0o600)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise StateRecoveryError('Another scanner session owns this workspace') from exc
+            yield
+        finally:
+            os.close(fd)
+    return locked()

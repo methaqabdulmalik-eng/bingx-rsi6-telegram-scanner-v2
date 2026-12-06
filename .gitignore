@@ -15,3 +15,5 @@ manual_state.json.bak
 
 state.enc
 .state.enc.*.tmp
+
+.scanner-session.lock

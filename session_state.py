@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 import requests
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from state_store import atomic_write, latest, save_checkpoint
+from state_store import atomic_write, latest, save_checkpoint, session_lock
 
 NAMES = ('alert_state.json', 'alert_state.json.bak', 'manual_state.json', 'manual_state.json.bak')
 ARTIFACT = 'scanner-state-p13'
@@ -158,19 +158,20 @@ def main():
     if os.environ.get('GITHUB_RUN_ATTEMPT') != '1':
         raise ValueError('Reruns disabled; inspect previous state before recovery')
     root = Path('.')
-    if sys.argv[1:] == ['restore']:
-        api = Github(repo, os.environ['GH_TOKEN'])
-        if os.environ.get('BOOTSTRAP_STATE') == 'true':
-            # Explicitly authorized first migration/reset only; no fallback on restore failure.
-            if os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch':
-                raise ValueError('Bootstrap requires manual dispatch')
-            initialize(root, int(os.environ['TELEGRAM_ALLOWED_USER_ID']), os.environ['TELEGRAM_CHANNEL_ID'])
+    with session_lock(root / ".scanner-session.lock"):
+        if sys.argv[1:] == ['restore']:
+            api = Github(repo, os.environ['GH_TOKEN'])
+            if os.environ.get('BOOTSTRAP_STATE') == 'true':
+                # Explicitly authorized first migration/reset only; no fallback on restore failure.
+                if os.environ.get('GITHUB_EVENT_NAME') != 'workflow_dispatch':
+                    raise ValueError('Bootstrap requires manual dispatch')
+                initialize(root, int(os.environ['TELEGRAM_ALLOWED_USER_ID']), os.environ['TELEGRAM_CHANNEL_ID'])
+            else:
+                restore_previous(root, api, key, repo, run_id, int(os.environ['GITHUB_RUN_NUMBER']), os.environ['GITHUB_REF_NAME'])
+        elif sys.argv[1:] == ['seal']:
+            atomic_write(Path('state.enc'), seal(root, key, repo, run_id))
         else:
-            restore_previous(root, api, key, repo, run_id, int(os.environ['GITHUB_RUN_NUMBER']), os.environ['GITHUB_REF_NAME'])
-    elif sys.argv[1:] == ['seal']:
-        atomic_write(Path('state.enc'), seal(root, key, repo, run_id))
-    else:
-        raise ValueError('Expected restore or seal')
+            raise ValueError('Expected restore or seal')
 
 
 if __name__ == '__main__':
