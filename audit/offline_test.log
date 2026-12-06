@@ -1,0 +1,954 @@
+2026-12-06 14:12:49,013 INFO P09 Telegram acknowledgement destination=private elapsed=0.00011104700024588965
+2026-12-06 14:12:49,013 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.00032018199999583885
+2026-12-06 14:12:49,015 WARNING Duplicate contract entry: BTC-USDT
+2026-12-06 14:12:49,024 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:49,085 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:49,085 INFO Found 1 active USDT contracts
+2026-12-06 14:12:49,085 INFO Loading 24h ticker information...
+2026-12-06 14:12:49,086 INFO P06 coverage: validated 1/1 (100.00%); missing 0; attempted pairs 1; pair attempts 1; first-pass successes 1; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:49,086 INFO P07 dispatch outcomes: {'sent': 1}
+2026-12-06 14:12:49,086 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:49,086 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:49,087 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.002, "dispatch": {"sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 1, "missing_pairs": 0, "pair_attempts": 1, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 1, "validated": 1}}, "unattempted_pairs": 0, "validated_pairs": 1}
+2026-12-06 14:12:49,087 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:49,087 INFO Found 1 active USDT contracts
+2026-12-06 14:12:49,087 INFO Loading 24h ticker information...
+2026-12-06 14:12:49,088 INFO P06 coverage: validated 1/1 (100.00%); missing 0; attempted pairs 1; pair attempts 1; first-pass successes 1; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:49,088 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1}
+2026-12-06 14:12:49,088 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:49,088 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:49,088 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"duplicate_suppressed": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 1, "missing_pairs": 0, "pair_attempts": 1, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 1, "validated": 1}}, "unattempted_pairs": 0, "validated_pairs": 1}
+2026-12-06 14:12:49,088 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:49,088 INFO Found 1 active USDT contracts
+2026-12-06 14:12:49,088 INFO Loading 24h ticker information...
+2026-12-06 14:12:49,088 INFO P06 coverage: validated 1/1 (100.00%); missing 0; attempted pairs 1; pair attempts 1; first-pass successes 1; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:49,089 INFO P07 dispatch outcomes: {'rearmed': 1}
+2026-12-06 14:12:49,089 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:49,089 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:49,089 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"rearmed": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 1, "missing_pairs": 0, "pair_attempts": 1, "recovered_pairs": 0, "scan_seconds": 0.0, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 1, "validated": 1}}, "unattempted_pairs": 0, "validated_pairs": 1}
+2026-12-06 14:12:49,089 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:49,089 INFO Found 1 active USDT contracts
+2026-12-06 14:12:49,089 INFO Loading 24h ticker information...
+2026-12-06 14:12:49,089 INFO P06 coverage: validated 1/1 (100.00%); missing 0; attempted pairs 1; pair attempts 1; first-pass successes 1; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:49,089 INFO P07 dispatch outcomes: {'sent': 1}
+2026-12-06 14:12:49,089 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:49,090 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:49,090 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 1, "missing_pairs": 0, "pair_attempts": 1, "recovered_pairs": 0, "scan_seconds": 0.0, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 1, "validated": 1}}, "unattempted_pairs": 0, "validated_pairs": 1}
+2026-12-06 14:12:49,093 WARNING P05 BingX rate limit: shared cooldown 12.00s, spacing 2.10s
+2026-12-06 14:12:49,094 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX HTTP 429 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:49,094 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX HTTP 503 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:49,094 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: Invalid BingX JSON for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:49,095 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX HTTP 500 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:49,095 WARNING P05 BingX retry 3/4 /openApi/swap/v3/quote/klines: BingX HTTP 500 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:49,095 WARNING P05 BingX retry 4/4 /openApi/swap/v3/quote/klines: BingX HTTP 500 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:49,358 WARNING P05 BingX rate limit: shared cooldown 120.00s, spacing 0.02s
+2026-12-06 14:12:49,359 WARNING P05 BingX retry 2/4 /openApi/swap/v1/ticker/price: BingX HTTP 429 for /openApi/swap/v1/ticker/price
+2026-12-06 14:12:50,362 WARNING P05 BingX rate limit: shared cooldown 5.00s, spacing 2.10s
+2026-12-06 14:12:50,362 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX error 100410 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,362 WARNING P05 BingX rate limit: shared cooldown 10.00s, spacing 4.20s
+2026-12-06 14:12:50,362 WARNING P05 BingX retry 3/4 /openApi/swap/v3/quote/klines: BingX error 100410 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,362 WARNING P05 BingX rate limit: shared cooldown 20.00s, spacing 8.40s
+2026-12-06 14:12:50,363 WARNING P05 BingX retry 4/4 /openApi/swap/v3/quote/klines: BingX error 100410 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,363 WARNING P05 BingX rate limit: shared cooldown 40.00s, spacing 8.40s
+2026-12-06 14:12:50,364 WARNING P05 BingX rate limit: shared cooldown 5.00s, spacing 2.10s
+2026-12-06 14:12:50,364 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX error 100410 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,365 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX HTTP 408 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,365 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX HTTP 500 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,365 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX HTTP 502 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,365 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX HTTP 503 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,366 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX HTTP 504 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,366 WARNING P05 BingX rate limit: shared cooldown 120.00s, spacing 2.10s
+2026-12-06 14:12:50,366 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX HTTP 429 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,367 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX HTTP 500 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,368 WARNING P05 BingX rate limit: shared cooldown 5.00s, spacing 2.10s
+2026-12-06 14:12:50,368 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX error 100410 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,368 WARNING P05 BingX rate limit: shared cooldown 5.00s, spacing 2.10s
+2026-12-06 14:12:50,368 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX error 100410 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,369 WARNING P05 BingX retry 2/4 /openApi/swap/v3/quote/klines: BingX transport Timeout for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,369 WARNING P05 BingX retry 3/4 /openApi/swap/v3/quote/klines: BingX transport ConnectionError for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:50,378 INFO P09 Telegram acknowledgement destination=private elapsed=0.003612203000102454
+2026-12-06 14:12:50,383 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.009729004000291752
+2026-12-06 14:12:50,392 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,396 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,396 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,401 INFO P09 Telegram acknowledgement destination=private elapsed=0.011193004999768164
+2026-12-06 14:12:50,406 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.015972453999893332
+2026-12-06 14:12:50,414 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,418 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.007090925000284187
+2026-12-06 14:12:50,419 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,424 INFO P09 Telegram acknowledgement destination=private elapsed=0.01212791100033428
+2026-12-06 14:12:50,431 ERROR P09 send outcome status=pending type=ConnectTimeout
+2026-12-06 14:12:50,436 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.006609031000152754
+2026-12-06 14:12:50,436 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,441 INFO P09 Telegram acknowledgement destination=private elapsed=0.011749582999982522
+2026-12-06 14:12:50,449 ERROR P09 alert incomplete BTC-USDT 1h: OSError
+2026-12-06 14:12:50,454 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.005161253000096622
+2026-12-06 14:12:50,457 ERROR P09 alert incomplete BTC-USDT 1h: OSError
+2026-12-06 14:12:50,462 INFO P09 Telegram acknowledgement destination=private elapsed=0.0024940309999692545
+2026-12-06 14:12:50,467 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.0077951690000190865
+2026-12-06 14:12:50,475 INFO P09 Telegram acknowledgement destination=private elapsed=0.002818268999817519
+2026-12-06 14:12:50,484 INFO P09 Telegram acknowledgement destination=private elapsed=0.0023864100003265776
+2026-12-06 14:12:50,489 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.007566531000065879
+2026-12-06 14:12:50,489 ERROR P08 timing edit failed destination=private type=ReadTimeout
+2026-12-06 14:12:50,489 ERROR P08 timing edit failed destination=VIP type=ReadTimeout
+2026-12-06 14:12:50,501 ERROR P09 send outcome status=uncertain type=RuntimeError
+2026-12-06 14:12:50,507 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.008444282000255043
+2026-12-06 14:12:50,507 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,513 INFO P09 Telegram acknowledgement destination=private elapsed=0.0028911980002703785
+2026-12-06 14:12:50,517 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,517 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,517 INFO P09 zone ended BTC-USDT|1h; outstanding destinations retired: ['acknowledged', 'pending']
+2026-12-06 14:12:50,524 INFO P09 Telegram acknowledgement destination=private elapsed=0.0020469289997890883
+2026-12-06 14:12:50,528 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.006186309999975492
+2026-12-06 14:12:50,535 INFO P09 Telegram acknowledgement destination=private elapsed=0.002001861000280769
+2026-12-06 14:12:50,539 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.006116299000041181
+2026-12-06 14:12:50,545 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,550 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,550 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,550 INFO P09 zone reversed BTC-USDT|1h; previous destinations retired: ['pending', 'pending']
+2026-12-06 14:12:50,555 INFO P09 Telegram acknowledgement destination=private elapsed=0.0021666289999302535
+2026-12-06 14:12:50,560 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.00722139600020455
+2026-12-06 14:12:50,567 INFO P09 Telegram acknowledgement destination=private elapsed=0.002631517999816424
+2026-12-06 14:12:50,574 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,574 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,574 INFO P09 zone reversed BTC-USDT|1h; previous destinations retired: ['acknowledged', 'pending']
+2026-12-06 14:12:50,579 INFO P09 Telegram acknowledgement destination=private elapsed=0.0026308070000595762
+2026-12-06 14:12:50,586 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.008745833999910246
+2026-12-06 14:12:50,594 INFO P09 Telegram acknowledgement destination=private elapsed=0.0026511979999668256
+2026-12-06 14:12:50,599 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.007067851000101655
+2026-12-06 14:12:50,606 INFO P09 Telegram acknowledgement destination=private elapsed=0.0022215210001377272
+2026-12-06 14:12:50,611 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,611 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,616 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.012239449999924545
+2026-12-06 14:12:50,623 INFO P09 Telegram acknowledgement destination=private elapsed=0.0023244459998750244
+2026-12-06 14:12:50,628 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,628 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,632 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.011331163000249944
+2026-12-06 14:12:50,639 ERROR P09 send outcome status=uncertain type=ReadTimeout
+2026-12-06 14:12:50,643 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.006335940000099072
+2026-12-06 14:12:50,643 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,648 INFO P09 Telegram acknowledgement destination=private elapsed=0.002111355000124604
+2026-12-06 14:12:50,652 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,652 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,657 INFO P09 Telegram acknowledgement destination=VIP elapsed=None
+2026-12-06 14:12:50,664 INFO P09 Telegram acknowledgement destination=private elapsed=0.0020645750000767293
+2026-12-06 14:12:50,668 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,669 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,676 INFO P09 Telegram acknowledgement destination=private elapsed=0.0021031040000707435
+2026-12-06 14:12:50,680 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,680 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,685 ERROR P09 send outcome status=uncertain type=ReadTimeout
+2026-12-06 14:12:50,689 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:50,689 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:50,693 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.010795157000302424
+2026-12-06 14:12:50,695 WARNING P06 pair failed A 1h attempt 1: gap
+2026-12-06 14:12:50,695 WARNING P06 pair failed B 1h attempt 1: gap
+2026-12-06 14:12:50,695 WARNING P06 pair failed B 1h attempt 2: gap
+2026-12-06 14:12:50,696 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,696 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,696 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,697 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,697 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:50,697 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,697 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,697 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,697 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,697 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,697 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,698 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,698 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:50,698 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,698 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,698 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.0, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,698 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,698 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,698 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,699 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,699 INFO P07 dispatch outcomes: {'rearmed': 1, 'neutral': 1}
+2026-12-06 14:12:50,699 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,699 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,699 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"neutral": 1, "rearmed": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.0, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,699 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,699 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,699 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,700 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,700 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:50,700 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,700 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,700 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,701 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,701 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,701 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,701 ERROR P09 alert incomplete A 1h: RuntimeError
+2026-12-06 14:12:50,702 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,702 INFO P07 dispatch outcomes: {'send_failed': 1, 'neutral': 1}
+2026-12-06 14:12:50,702 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,702 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,702 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"neutral": 1, "send_failed": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,702 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,702 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,702 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,703 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,703 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:50,703 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,703 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,703 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,704 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,704 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,704 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,704 ERROR P09 invalid alert A 1h: MarketDataError
+2026-12-06 14:12:50,705 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,705 INFO P07 dispatch outcomes: {'send_failed': 1, 'neutral': 1}
+2026-12-06 14:12:50,705 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,705 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,705 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"neutral": 1, "send_failed": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,706 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,706 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,706 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,707 INFO P09 Telegram acknowledgement destination=private elapsed=0.000342114999966725
+2026-12-06 14:12:50,707 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.0004556159997264331
+2026-12-06 14:12:50,708 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,708 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:50,708 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,708 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,708 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.002, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,709 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,709 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,709 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,709 ERROR P09 alert incomplete A 1h: RuntimeError
+2026-12-06 14:12:50,710 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,710 INFO P07 dispatch outcomes: {'send_failed': 1, 'sent': 1}
+2026-12-06 14:12:50,710 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,710 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,710 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"send_failed": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,711 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,711 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,711 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,712 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,712 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:50,712 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,712 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,712 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,713 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,713 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,713 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,714 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,714 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:50,714 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,714 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,714 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,715 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,715 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,715 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,716 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,716 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:50,716 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,716 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,716 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,717 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:50,717 INFO Found 2 active USDT contracts
+2026-12-06 14:12:50,717 INFO Loading 24h ticker information...
+2026-12-06 14:12:50,718 ERROR P09 alert incomplete A 1h: OSError
+2026-12-06 14:12:50,719 INFO P09 Telegram acknowledgement destination=private elapsed=0.0001524600002085208
+2026-12-06 14:12:50,719 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.00022745200021745404
+2026-12-06 14:12:50,719 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:50,719 INFO P07 dispatch outcomes: {'send_failed': 1, 'sent': 1}
+2026-12-06 14:12:50,719 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:50,719 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:50,719 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.002, "dispatch": {"send_failed": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:50,727 INFO P11 manual publication count=1 outcome=pending
+2026-12-06 14:12:50,734 INFO P11 manual publication count=1 outcome=pending
+2026-12-06 14:12:50,739 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,749 INFO P11 manual publication count=3 outcome=acknowledged
+2026-12-06 14:12:50,757 INFO P11 manual publication count=2 outcome=acknowledged
+2026-12-06 14:12:50,767 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,768 WARNING P11 private confirmation failed type=ReadTimeout
+2026-12-06 14:12:50,775 INFO P11 manual publication count=1 outcome=failed
+2026-12-06 14:12:50,780 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,787 INFO P11 manual publication count=1 outcome=pending
+2026-12-06 14:12:50,792 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,802 INFO P11 manual publication count=1 outcome=pending
+2026-12-06 14:12:50,806 INFO P11 manual publication count=1 outcome=pending
+2026-12-06 14:12:50,812 INFO P11 manual publication count=1 outcome=pending
+2026-12-06 14:12:50,818 INFO P11 manual publication count=1 outcome=failed
+2026-12-06 14:12:50,829 INFO P11 manual publication count=2 outcome=acknowledged
+2026-12-06 14:12:50,837 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,845 INFO P11 manual publication count=1 outcome=uncertain
+2026-12-06 14:12:50,857 INFO P11 manual publication count=2 outcome=uncertain
+2026-12-06 14:12:50,863 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,870 WARNING P11 ambiguous manual publish type=ReadTimeout
+2026-12-06 14:12:50,873 INFO P11 manual publication count=1 outcome=uncertain
+2026-12-06 14:12:50,879 WARNING P11 recovered ambiguous manual publication
+2026-12-06 14:12:50,883 INFO Telegram receiver thread started.
+2026-12-06 14:12:50,884 INFO Telegram private message receiver stopped.
+2026-12-06 14:12:50,891 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,892 INFO Telegram private message receiver stopped.
+2026-12-06 14:12:50,899 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,909 INFO P11 manual publication count=1 outcome=pending
+2026-12-06 14:12:50,915 INFO P11 manual publication count=1 outcome=pending
+2026-12-06 14:12:50,923 INFO P11 manual publication count=1 outcome=pending
+2026-12-06 14:12:50,928 INFO P11 manual publication count=1 outcome=failed
+2026-12-06 14:12:50,937 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,943 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,949 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,955 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,961 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,968 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,974 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:50,976 WARNING P05 BingX rate limit: shared cooldown 5.00s, spacing 2.10s
+2026-12-06 14:12:50,976 WARNING P05 BingX retry 2/4 /test: BingX error 100410 for /test
+2026-12-06 14:12:50,976 WARNING P05 BingX rate limit: shared cooldown 10.00s, spacing 4.20s
+2026-12-06 14:12:50,976 WARNING P05 BingX retry 3/4 /test: BingX error 100410 for /test
+2026-12-06 14:12:50,977 WARNING P05 BingX rate limit: shared cooldown 20.00s, spacing 8.40s
+2026-12-06 14:12:50,977 WARNING P05 BingX retry 4/4 /test: BingX error 100410 for /test
+2026-12-06 14:12:50,977 WARNING P05 BingX rate limit: shared cooldown 40.00s, spacing 8.40s
+2026-12-06 14:12:50,978 WARNING Skip X-USDT 1h: MarketDataError
+2026-12-06 14:12:50,984 WARNING Invalid 24h quote volume for A-USDT; using N/A
+2026-12-06 14:12:50,984 WARNING Invalid/missing ticker closeTime for A-USDT; freshness unavailable
+2026-12-06 14:12:50,984 WARNING Invalid/missing ticker closeTime for B-USDT; freshness unavailable
+2026-12-06 14:12:50,984 WARNING Duplicate ticker for B-USDT; 24h volume unavailable
+2026-12-06 14:12:50,984 WARNING Invalid/missing ticker closeTime for C-USDT; freshness unavailable
+2026-12-06 14:12:50,984 WARNING Invalid ticker row; 24h volume unavailable for row
+2026-12-06 14:12:50,985 INFO P09 Telegram acknowledgement destination=private elapsed=0.5
+2026-12-06 14:12:50,985 INFO P09 Telegram acknowledgement destination=VIP elapsed=1.0
+2026-12-06 14:12:50,985 ERROR P08 timing edit failed destination=private type=RuntimeError
+2026-12-06 14:12:50,985 INFO P09 Telegram acknowledgement destination=private elapsed=-1.0
+2026-12-06 14:12:50,985 INFO P09 Telegram acknowledgement destination=VIP elapsed=-1.0
+2026-12-06 14:12:50,986 INFO P09 Telegram acknowledgement destination=private elapsed=0.5
+2026-12-06 14:12:50,986 ERROR P09 send outcome status=uncertain type=RuntimeError
+2026-12-06 14:12:50,986 INFO P09 Telegram acknowledgement destination=private elapsed=1.0
+2026-12-06 14:12:50,987 INFO P09 Telegram acknowledgement destination=private elapsed=0.730000000000004
+2026-12-06 14:12:50,987 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.9000000000000057
+2026-12-06 14:12:50,989 WARNING Invalid/missing ticker closeTime for ETH-USDT; freshness unavailable
+2026-12-06 14:12:50,989 INFO P09 Telegram acknowledgement destination=private elapsed=0.5
+2026-12-06 14:12:50,990 INFO P09 Telegram acknowledgement destination=VIP elapsed=1.0
+2026-12-06 14:12:50,990 ERROR P08 timing edit failed destination=private type=RuntimeError
+2026-12-06 14:12:50,990 ERROR P09 send outcome status=uncertain type=ReadTimeout
+2026-12-06 14:12:50,990 INFO P09 Telegram acknowledgement destination=VIP elapsed=None
+2026-12-06 14:12:50,997 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:51,002 WARNING P11 ambiguous manual publish type=ReadTimeout
+2026-12-06 14:12:51,004 INFO P11 manual publication count=1 outcome=uncertain
+2026-12-06 14:12:51,004 WARNING P11 private confirmation failed type=ReadTimeout
+2026-12-06 14:12:51,005 INFO P14 session report {"alert_ack_latency": {"VIP": {"max_seconds": null, "mean_seconds": null, "samples": 0, "sum_seconds": 0.0, "unavailable": 0}, "private": {"max_seconds": null, "mean_seconds": null, "samples": 0, "sum_seconds": 0.0, "unavailable": 0}}, "bingx": {"attempts": 0, "code_100410": 0, "cooldown_skips": 0, "failed_requests": 0, "http_429": 0, "rate_limited": 0, "retries": 0, "successful_requests": 0, "transient_errors": 0}, "counts": {}, "coverage_percent": null, "last_cycle": null, "session_seconds": 60}
+2026-12-06 14:12:51,005 INFO P14 private administrative report acknowledged
+2026-12-06 14:12:51,006 WARNING P05 BingX rate limit: shared cooldown 5.00s, spacing 2.10s
+2026-12-06 14:12:51,006 WARNING P05 BingX rate limit: shared cooldown 5.00s, spacing 4.20s
+2026-12-06 14:12:51,007 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:51,007 INFO Found 1 active USDT contracts
+2026-12-06 14:12:51,007 INFO Loading 24h ticker information...
+2026-12-06 14:12:51,008 INFO P09 Telegram acknowledgement destination=private elapsed=0.00041342199983773753
+2026-12-06 14:12:51,008 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.0005195720000301662
+2026-12-06 14:12:51,008 INFO P06 coverage: validated 1/1 (100.00%); missing 0; attempted pairs 1; pair attempts 1; first-pass successes 1; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:51,008 INFO P07 dispatch outcomes: {'sent': 1}
+2026-12-06 14:12:51,008 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:51,008 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:51,008 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.001, "dispatch": {"sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 1, "missing_pairs": 0, "pair_attempts": 1, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 1, "validated": 1}}, "unattempted_pairs": 0, "validated_pairs": 1}
+2026-12-06 14:12:51,009 INFO Telegram receiver thread started.
+2026-12-06 14:12:51,009 INFO P14 session report {"alert_ack_latency": {"VIP": {"max_seconds": null, "mean_seconds": null, "samples": 0, "sum_seconds": 0.0, "unavailable": 0}, "private": {"max_seconds": null, "mean_seconds": null, "samples": 0, "sum_seconds": 0.0, "unavailable": 0}}, "bingx": {"attempts": 0, "code_100410": 0, "cooldown_skips": 0, "failed_requests": 0, "http_429": 0, "rate_limited": 0, "retries": 0, "successful_requests": 0, "transient_errors": 0}, "counts": {}, "coverage_percent": null, "last_cycle": null, "session_seconds": 60}
+2026-12-06 14:12:51,010 INFO P14 session report {"alert_ack_latency": {"VIP": {"max_seconds": null, "mean_seconds": null, "samples": 0, "sum_seconds": 0.0, "unavailable": 0}, "private": {"max_seconds": null, "mean_seconds": null, "samples": 0, "sum_seconds": 0.0, "unavailable": 0}}, "bingx": {"attempts": 0, "code_100410": 0, "cooldown_skips": 0, "failed_requests": 0, "http_429": 0, "rate_limited": 0, "retries": 0, "successful_requests": 0, "transient_errors": 0}, "counts": {}, "coverage_percent": null, "last_cycle": null, "session_seconds": 60}
+2026-12-06 14:12:51,010 WARNING P14 administrative report failed type=ReadTimeout
+2026-12-06 14:12:51,016 INFO P14 cycle report {"coverage_percent": 50.0, "cycle_seconds": 2, "dispatch": {"sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 1, "pair_attempts": 1, "recovered_pairs": 0, "scan_seconds": 0.0, "stop_reason": "deadline", "timeframes": {"1d": {"expected": 1, "validated": 0}, "1h": {"expected": 1, "validated": 1}}, "unattempted_pairs": 1, "validated_pairs": 1}
+2026-12-06 14:12:51,016 INFO P14 cycle report {"coverage_percent": 50.0, "cycle_seconds": 1, "dispatch": {}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 1, "pair_attempts": 3, "recovered_pairs": 0, "scan_seconds": 0.0, "stop_reason": "none", "timeframes": {"1d": {"expected": 1, "validated": 0}, "1h": {"expected": 1, "validated": 1}}, "unattempted_pairs": 0, "validated_pairs": 1}
+2026-12-06 14:12:51,016 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 1, "dispatch": {}, "dispatch_deferred_pairs": 0, "expected_pairs": 1, "missing_pairs": 0, "pair_attempts": 1, "recovered_pairs": 0, "scan_seconds": 0.0, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 1, "validated": 1}}, "unattempted_pairs": 0, "validated_pairs": 1}
+2026-12-06 14:12:51,063 WARNING Non-active/undocumented status 25 for A-USDT; original status=1 filter retained
+2026-12-06 14:12:51,065 WARNING P06 pair failed NCCOGOLD2USD-USDT 1h attempt 1: Not enough candles: 40/100
+2026-12-06 14:12:51,065 WARNING P06 pair failed BTC-USDT 1h attempt 1: Not enough candles: 40/100
+2026-12-06 14:12:51,065 WARNING P06 pair failed NCCOXAG2USD-USDT 1h attempt 1: Not enough candles: 40/100
+2026-12-06 14:12:51,079 WARNING P06 pair failed BTC-USDT 1h attempt 1: Not enough candles: 40/100
+2026-12-06 14:12:51,087 WARNING P05 BingX rate limit: shared cooldown 5.00s, spacing 2.10s
+2026-12-06 14:12:51,087 WARNING P05 BingX rate limit: shared cooldown 120.00s, spacing 2.10s
+2026-12-06 14:12:51,109 WARNING Non-active/undocumented status 25 for NCCOXAGEUR2USD-USDT; original status=1 filter retained
+2026-12-06 14:12:51,115 INFO Excluded by operator policy: RATS-USDT
+2026-12-06 14:12:51,490 WARNING Skip X-USDT 1h: MarketDataError
+2026-12-06 14:12:51,562 WARNING P06 pair failed 0 1h attempt 1: network down
+2026-12-06 14:12:51,562 WARNING P06 pair failed 2 1h attempt 1: network down
+2026-12-06 14:12:51,563 WARNING P06 pair failed 1 1h attempt 1: network down
+2026-12-06 14:12:51,563 WARNING P06 pair failed 3 1h attempt 1: network down
+2026-12-06 14:12:51,568 WARNING P06 pair failed 6 1h attempt 1: network down
+2026-12-06 14:12:51,568 WARNING P06 pair failed 5 1h attempt 1: network down
+2026-12-06 14:12:51,568 WARNING P06 pair failed 4 1h attempt 1: network down
+2026-12-06 14:12:51,569 WARNING P06 pair failed A 1h attempt 1: cooldown
+2026-12-06 14:12:51,570 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:51,570 INFO Found 2 active USDT contracts
+2026-12-06 14:12:51,570 INFO Loading 24h ticker information...
+2026-12-06 14:12:51,570 WARNING P06 pair failed A 1h attempt 1: gap
+2026-12-06 14:12:51,570 WARNING P06 pair failed B 1h attempt 1: gap
+2026-12-06 14:12:51,571 WARNING P06 pair failed B 1h attempt 2: gap
+2026-12-06 14:12:51,571 INFO P06 coverage: validated 1/2 (50.00%); missing 1; attempted pairs 2; pair attempts 4; first-pass successes 0; recovered 1; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:51,571 WARNING P06 incomplete scan: B 1h: gap
+2026-12-06 14:12:51,571 INFO P07 dispatch outcomes: {'sent': 1}
+2026-12-06 14:12:51,571 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:51,571 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:51,571 INFO P14 cycle report {"coverage_percent": 50.0, "cycle_seconds": 0.001, "dispatch": {"sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 1, "pair_attempts": 4, "recovered_pairs": 1, "scan_seconds": 0.001, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 1}}, "unattempted_pairs": 0, "validated_pairs": 1}
+2026-12-06 14:12:51,572 WARNING P06 pair failed A 1h attempt 1: network down
+2026-12-06 14:12:51,572 WARNING P06 pair failed B 1h attempt 1: network down
+2026-12-06 14:12:51,572 WARNING P06 pair failed C 1h attempt 1: network down
+2026-12-06 14:12:51,572 WARNING P06 pair failed D 1h attempt 1: network down
+2026-12-06 14:12:51,572 WARNING P06 pair failed A 1h attempt 1: HTTP 400
+2026-12-06 14:12:51,573 WARNING P06 pair failed A 1h attempt 1: network down
+2026-12-06 14:12:51,574 WARNING P06 pair failed B 1h attempt 1: network down
+2026-12-06 14:12:51,574 WARNING P06 pair failed C 1h attempt 1: network down
+2026-12-06 14:12:51,574 WARNING P06 pair failed D 1h attempt 1: network down
+2026-12-06 14:12:51,574 WARNING P06 pair failed E 1h attempt 1: network down
+2026-12-06 14:12:51,574 WARNING P06 pair failed F 1h attempt 1: network down
+2026-12-06 14:12:51,574 WARNING P06 pair failed G 1h attempt 1: network down
+2026-12-06 14:12:51,574 WARNING P06 pair failed H 1h attempt 1: network down
+2026-12-06 14:12:51,575 WARNING P05 BingX retry 2/4 /test: BingX HTTP 503 for /test
+2026-12-06 14:12:51,575 WARNING P05 BingX retry 3/4 /test: BingX HTTP 503 for /test
+2026-12-06 14:12:51,575 WARNING P05 BingX retry 4/4 /test: BingX HTTP 503 for /test
+2026-12-06 14:12:51,575 WARNING P06 pair failed A 1h attempt 1: gap
+2026-12-06 14:12:51,575 WARNING P06 pair failed A 1h attempt 2: gap
+2026-12-06 14:12:51,576 WARNING P06 pair failed A 1h attempt 1: gap
+2026-12-06 14:12:51,576 WARNING P06 pair failed A 1h attempt 1: A 1h: Not enough candles: 2/7
+2026-12-06 14:12:51,577 WARNING P06 pair failed A 1h attempt 1: network down
+2026-12-06 14:12:51,577 WARNING P06 pair failed B 1h attempt 1: network down
+2026-12-06 14:12:51,577 WARNING P06 pair failed D 1h attempt 1: network down
+2026-12-06 14:12:51,577 WARNING P06 pair failed E 1h attempt 1: network down
+2026-12-06 14:12:51,577 WARNING P06 pair failed A 1h attempt 2: network down
+2026-12-06 14:12:51,577 WARNING P06 pair failed B 1h attempt 2: network down
+2026-12-06 14:12:51,577 WARNING P06 pair failed D 1h attempt 2: network down
+2026-12-06 14:12:51,578 WARNING P06 pair failed A 1h attempt 1: network down
+2026-12-06 14:12:51,579 WARNING P06 pair failed A 1h attempt 1: Unexpected worker error: RuntimeError
+2026-12-06 14:12:51,580 WARNING P06 pair failed A 1h attempt 1: Invalid scan result identity
+2026-12-06 14:12:51,580 WARNING P06 pair failed A 1h attempt 2: Invalid scan result identity
+2026-12-06 14:12:51,580 WARNING P06 pair failed A 1h attempt 1: Invalid scan result identity
+2026-12-06 14:12:51,580 WARNING P06 pair failed A 1h attempt 2: Invalid scan result identity
+2026-12-06 14:12:51,581 WARNING P06 pair failed A 1h attempt 1: Invalid scan result identity
+2026-12-06 14:12:51,581 WARNING P06 pair failed A 1h attempt 2: Invalid scan result identity
+2026-12-06 14:12:51,582 WARNING P06 pair failed A 1h attempt 1: Invalid or unavailable RSI
+2026-12-06 14:12:51,582 WARNING P06 pair failed A 1h attempt 2: Invalid or unavailable RSI
+2026-12-06 14:12:51,583 WARNING P06 pair failed A 1h attempt 1: Invalid or unavailable RSI
+2026-12-06 14:12:51,583 WARNING P06 pair failed A 1h attempt 2: Invalid or unavailable RSI
+2026-12-06 14:12:51,583 WARNING P06 pair failed A 1h attempt 1: Invalid or unavailable RSI
+2026-12-06 14:12:51,583 WARNING P06 pair failed A 1h attempt 2: Invalid or unavailable RSI
+2026-12-06 14:12:51,583 WARNING P06 pair failed A 1h attempt 1: Invalid or unavailable RSI
+2026-12-06 14:12:51,583 WARNING P06 pair failed A 1h attempt 2: Invalid or unavailable RSI
+2026-12-06 14:12:51,584 WARNING P06 pair failed A 1h attempt 1: Invalid or unavailable RSI
+2026-12-06 14:12:51,584 WARNING P06 pair failed A 1h attempt 2: Invalid or unavailable RSI
+2026-12-06 14:12:51,584 WARNING P06 pair failed A 1h attempt 1: Invalid or unavailable RSI
+2026-12-06 14:12:51,585 WARNING P06 pair failed A 1h attempt 2: Invalid or unavailable RSI
+2026-12-06 14:12:52,397 WARNING P10 restoring primary from local checkpoint generation 2
+2026-12-06 14:12:52,401 WARNING P10 restoring primary from local checkpoint generation 1
+2026-12-06 14:12:52,406 WARNING P10 restoring primary from local checkpoint generation 1
+2026-12-06 14:12:52,421 WARNING P10 restoring primary from local checkpoint generation 1
+2026-12-06 14:12:52,430 INFO P09 Telegram acknowledgement destination=private elapsed=0.001537542999813013
+2026-12-06 14:12:52,434 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:52,434 ERROR P09 alert incomplete BTC-USDT 1h: RuntimeError
+2026-12-06 14:12:52,434 WARNING P10 restoring primary from local checkpoint generation 4
+2026-12-06 14:12:52,439 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.010048864000054891
+2026-12-06 14:12:52,441 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,441 INFO Found 1 active USDT contracts
+2026-12-06 14:12:52,441 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,441 WARNING P06 pair failed BTC-USDT 1h attempt 1: Not enough candles
+2026-12-06 14:12:52,441 INFO P06 coverage: validated 0/1 (0.00%); missing 1; attempted pairs 1; pair attempts 1; first-pass successes 0; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,442 WARNING P06 incomplete scan: BTC-USDT 1h: Not enough candles
+2026-12-06 14:12:52,444 INFO P07 dispatch outcomes: {}
+2026-12-06 14:12:52,444 INFO P05 cumulative API metrics: {'interval_seconds': 1.05, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,444 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,444 INFO P14 cycle report {"coverage_percent": 0.0, "cycle_seconds": 0.003, "dispatch": {}, "dispatch_deferred_pairs": 0, "expected_pairs": 1, "missing_pairs": 1, "pair_attempts": 1, "recovered_pairs": 0, "scan_seconds": 0.0, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 1, "validated": 0}}, "unattempted_pairs": 0, "validated_pairs": 0}
+2026-12-06 14:12:52,447 WARNING P10 restoring primary from local checkpoint generation 2
+2026-12-06 14:12:52,452 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,452 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,452 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,455 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,459 INFO P09 Telegram acknowledgement destination=private elapsed=0.003441696000209049
+2026-12-06 14:12:52,464 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.007579439999972237
+2026-12-06 14:12:52,468 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:52,468 INFO P05 cumulative API metrics: {'attempts': 4, 'successful_requests': 4, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,468 INFO Scan cycle ended. State saved. Total cycle 0.02s; see P06 coverage above.
+2026-12-06 14:12:52,468 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.016, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,469 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,469 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,469 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,470 WARNING P06 pair failed A-USDT 1h attempt 1: A-USDT 1h: Candle gap or irregular spacing: 1796385600000 -> 1796389200001 (expected 3600000 ms)
+2026-12-06 14:12:52,471 WARNING P06 pair failed A-USDT 1h attempt 2: A-USDT 1h: Candle gap or irregular spacing: 1796385600000 -> 1796389200001 (expected 3600000 ms)
+2026-12-06 14:12:52,471 INFO P06 coverage: validated 1/2 (50.00%); missing 1; attempted pairs 2; pair attempts 3; first-pass successes 1; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,471 WARNING P06 incomplete scan: A-USDT 1h: A-USDT 1h: Candle gap or irregular spacing: 1796385600000 -> 1796389200001 (expected 3600000 ms)
+2026-12-06 14:12:52,473 INFO P07 dispatch outcomes: {'neutral': 1}
+2026-12-06 14:12:52,473 INFO P05 cumulative API metrics: {'attempts': 9, 'successful_requests': 9, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,473 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,473 INFO P14 cycle report {"coverage_percent": 50.0, "cycle_seconds": 0.005, "dispatch": {"neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 1, "pair_attempts": 3, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 1}}, "unattempted_pairs": 0, "validated_pairs": 1}
+2026-12-06 14:12:52,478 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,478 INFO Found 10 active USDT contracts
+2026-12-06 14:12:52,478 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,478 WARNING P06 pair failed TEST00-USDT 1h attempt 1: BingX HTTP 503 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:52,479 WARNING P06 pair failed TEST01-USDT 1h attempt 1: BingX HTTP 503 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:52,479 WARNING P06 pair failed TEST02-USDT 1h attempt 1: BingX HTTP 503 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:52,479 WARNING P06 pair failed TEST03-USDT 1h attempt 1: BingX HTTP 503 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:52,479 INFO P06 coverage: validated 0/10 (0.00%); missing 10; attempted pairs 4; pair attempts 4; first-pass successes 0; recovered 0; unattempted 6; scan 0.00s; stop=systemic_failures
+2026-12-06 14:12:52,479 WARNING P06 incomplete scan: TEST00-USDT 1h: BingX HTTP 503 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:52,479 WARNING P06 incomplete scan: TEST01-USDT 1h: BingX HTTP 503 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:52,479 WARNING P06 incomplete scan: TEST02-USDT 1h: BingX HTTP 503 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:52,479 WARNING P06 incomplete scan: TEST03-USDT 1h: BingX HTTP 503 for /openApi/swap/v3/quote/klines
+2026-12-06 14:12:52,479 WARNING P06 incomplete scan: TEST04-USDT 1h: not scheduled (cycle stopped)
+2026-12-06 14:12:52,479 WARNING P06 incomplete scan: TEST05-USDT 1h: not scheduled (cycle stopped)
+2026-12-06 14:12:52,479 WARNING P06 incomplete scan: TEST06-USDT 1h: not scheduled (cycle stopped)
+2026-12-06 14:12:52,479 WARNING P06 incomplete scan: TEST07-USDT 1h: not scheduled (cycle stopped)
+2026-12-06 14:12:52,479 WARNING P06 incomplete scan: TEST08-USDT 1h: not scheduled (cycle stopped)
+2026-12-06 14:12:52,479 WARNING P06 incomplete scan: TEST09-USDT 1h: not scheduled (cycle stopped)
+2026-12-06 14:12:52,481 INFO P07 dispatch outcomes: {}
+2026-12-06 14:12:52,481 INFO P05 cumulative API metrics: {'attempts': 6, 'successful_requests': 2, 'transient_errors': 4, 'failed_requests': 4, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,481 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,481 INFO P14 cycle report {"coverage_percent": 0.0, "cycle_seconds": 0.003, "dispatch": {}, "dispatch_deferred_pairs": 0, "expected_pairs": 10, "missing_pairs": 10, "pair_attempts": 4, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "systemic_failures", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 10, "validated": 0}}, "unattempted_pairs": 6, "validated_pairs": 0}
+2026-12-06 14:12:52,482 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,482 INFO Found 10 active USDT contracts
+2026-12-06 14:12:52,482 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,489 INFO P06 coverage: validated 10/10 (100.00%); missing 0; attempted pairs 10; pair attempts 10; first-pass successes 10; recovered 0; unattempted 0; scan 0.01s; stop=none
+2026-12-06 14:12:52,491 INFO P07 dispatch outcomes: {'neutral': 10}
+2026-12-06 14:12:52,491 INFO P05 cumulative API metrics: {'attempts': 18, 'successful_requests': 14, 'transient_errors': 4, 'failed_requests': 4, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,491 INFO Scan cycle ended. State saved. Total cycle 0.01s; see P06 coverage above.
+2026-12-06 14:12:52,491 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.009, "dispatch": {"neutral": 10}, "dispatch_deferred_pairs": 0, "expected_pairs": 10, "missing_pairs": 0, "pair_attempts": 10, "recovered_pairs": 0, "scan_seconds": 0.007, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 10, "validated": 10}}, "unattempted_pairs": 0, "validated_pairs": 10}
+2026-12-06 14:12:52,497 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,498 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,498 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,502 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,507 INFO P09 Telegram acknowledgement destination=private elapsed=0.0040566520001448225
+2026-12-06 14:12:52,507 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:52,510 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.008912285000405973
+2026-12-06 14:12:52,515 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:52,515 INFO P05 cumulative API metrics: {'attempts': 4, 'successful_requests': 4, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,515 INFO Scan cycle ended. State saved. Total cycle 0.02s; see P06 coverage above.
+2026-12-06 14:12:52,515 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.018, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.004, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,520 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,520 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,520 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,522 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,526 INFO P09 Telegram acknowledgement destination=private elapsed=0.0035787769998023578
+2026-12-06 14:12:52,531 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.007827552999970067
+2026-12-06 14:12:52,538 INFO P09 Telegram acknowledgement destination=private elapsed=0.013585734000116645
+2026-12-06 14:12:52,542 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.018238671999824874
+2026-12-06 14:12:52,546 INFO P07 dispatch outcomes: {'sent': 2}
+2026-12-06 14:12:52,546 INFO P05 cumulative API metrics: {'attempts': 4, 'successful_requests': 4, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,546 INFO Scan cycle ended. State saved. Total cycle 0.03s; see P06 coverage above.
+2026-12-06 14:12:52,546 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.027, "dispatch": {"sent": 2}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,547 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,547 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,547 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,549 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,550 INFO P07 dispatch outcomes: {'duplicate_suppressed': 2}
+2026-12-06 14:12:52,550 INFO P05 cumulative API metrics: {'attempts': 8, 'successful_requests': 8, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,550 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,551 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.004, "dispatch": {"duplicate_suppressed": 2}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,551 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,551 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,551 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,553 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,560 INFO P07 dispatch outcomes: {'rearmed': 2}
+2026-12-06 14:12:52,560 INFO P05 cumulative API metrics: {'attempts': 12, 'successful_requests': 12, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,560 INFO Scan cycle ended. State saved. Total cycle 0.01s; see P06 coverage above.
+2026-12-06 14:12:52,560 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.009, "dispatch": {"rearmed": 2}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,560 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,560 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,560 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,562 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,566 INFO P09 Telegram acknowledgement destination=private elapsed=0.0034135040000364825
+2026-12-06 14:12:52,570 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.007514713000091433
+2026-12-06 14:12:52,575 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:52,575 INFO P05 cumulative API metrics: {'attempts': 16, 'successful_requests': 16, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,575 INFO Scan cycle ended. State saved. Total cycle 0.02s; see P06 coverage above.
+2026-12-06 14:12:52,575 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.015, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,580 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,580 INFO Found 100 active USDT contracts
+2026-12-06 14:12:52,580 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,587 INFO P06 coverage: validated 100/100 (100.00%); missing 0; attempted pairs 100; pair attempts 100; first-pass successes 100; recovered 0; unattempted 0; scan 0.01s; stop=none
+2026-12-06 14:12:52,589 INFO P07 dispatch outcomes: {'sent': 1, 'shutdown_deferred': 99}
+2026-12-06 14:12:52,589 INFO P05 cumulative API metrics: {'attempts': 2, 'successful_requests': 2, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,589 INFO Scan cycle ended. State saved. Total cycle 0.01s; see P06 coverage above.
+2026-12-06 14:12:52,589 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.009, "dispatch": {"sent": 1, "shutdown_deferred": 99}, "dispatch_deferred_pairs": 99, "expected_pairs": 100, "missing_pairs": 0, "pair_attempts": 100, "recovered_pairs": 0, "scan_seconds": 0.006, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 100, "validated": 100}}, "unattempted_pairs": 0, "validated_pairs": 100}
+2026-12-06 14:12:52,595 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,595 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,595 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,597 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,600 INFO P09 Telegram acknowledgement destination=private elapsed=0.0028739930003212066
+2026-12-06 14:12:52,603 ERROR P09 send outcome status=pending type=TelegramRejected
+2026-12-06 14:12:52,604 ERROR P09 alert incomplete A-USDT 1h: RuntimeError
+2026-12-06 14:12:52,606 INFO P07 dispatch outcomes: {'partial_delivery': 1, 'neutral': 1}
+2026-12-06 14:12:52,606 INFO P05 cumulative API metrics: {'attempts': 4, 'successful_requests': 4, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,606 INFO Scan cycle ended. State saved. Total cycle 0.01s; see P06 coverage above.
+2026-12-06 14:12:52,606 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.011, "dispatch": {"neutral": 1, "partial_delivery": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,611 INFO P11 manual publication count=1 outcome=acknowledged
+2026-12-06 14:12:52,618 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,618 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,619 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,621 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,625 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.027166692000264447
+2026-12-06 14:12:52,629 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:52,629 INFO P05 cumulative API metrics: {'attempts': 8, 'successful_requests': 8, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,629 INFO Scan cycle ended. State saved. Total cycle 0.01s; see P06 coverage above.
+2026-12-06 14:12:52,629 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.011, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,634 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,634 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,634 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,636 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,640 INFO P09 Telegram acknowledgement destination=private elapsed=0.0032018100000641425
+2026-12-06 14:12:52,644 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.007018251000317832
+2026-12-06 14:12:52,648 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:52,648 INFO P05 cumulative API metrics: {'attempts': 4, 'successful_requests': 4, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,648 INFO Scan cycle ended. State saved. Total cycle 0.01s; see P06 coverage above.
+2026-12-06 14:12:52,648 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.015, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,649 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,649 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,649 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,651 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,653 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:52,653 INFO P05 cumulative API metrics: {'attempts': 8, 'successful_requests': 8, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,653 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,653 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.004, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,653 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,653 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,653 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,655 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,657 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:52,657 INFO P05 cumulative API metrics: {'attempts': 12, 'successful_requests': 12, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,657 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,657 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.004, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,657 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,657 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,657 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,659 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,661 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:52,661 INFO P05 cumulative API metrics: {'attempts': 16, 'successful_requests': 16, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,661 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,661 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.004, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,661 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,661 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,661 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,663 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,665 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:52,665 INFO P05 cumulative API metrics: {'attempts': 20, 'successful_requests': 20, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,665 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,665 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.004, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,665 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,666 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,666 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,667 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,669 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:52,669 INFO P05 cumulative API metrics: {'attempts': 24, 'successful_requests': 24, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,669 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,669 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.004, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,669 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,670 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,670 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,672 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,674 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:52,674 INFO P05 cumulative API metrics: {'attempts': 28, 'successful_requests': 28, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,674 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,674 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.005, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,674 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,674 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,674 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,676 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,679 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:52,679 INFO P05 cumulative API metrics: {'attempts': 32, 'successful_requests': 32, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,679 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,679 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.005, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,679 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,680 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,680 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,682 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,685 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:52,685 INFO P05 cumulative API metrics: {'attempts': 36, 'successful_requests': 36, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,685 INFO Scan cycle ended. State saved. Total cycle 0.01s; see P06 coverage above.
+2026-12-06 14:12:52,685 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.006, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,685 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,685 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,685 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,687 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,689 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:52,689 INFO P05 cumulative API metrics: {'attempts': 40, 'successful_requests': 40, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,689 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,690 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.004, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,690 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,690 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,690 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,692 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,694 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:52,694 INFO P05 cumulative API metrics: {'attempts': 44, 'successful_requests': 44, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,694 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,694 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.004, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,694 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,694 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,694 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,696 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,698 INFO P07 dispatch outcomes: {'duplicate_suppressed': 1, 'neutral': 1}
+2026-12-06 14:12:52,698 INFO P05 cumulative API metrics: {'attempts': 48, 'successful_requests': 48, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,698 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,698 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.004, "dispatch": {"duplicate_suppressed": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,702 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,702 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,702 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,704 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,708 INFO P09 Telegram acknowledgement destination=private elapsed=0.0032750209998084756
+2026-12-06 14:12:52,708 ERROR P09 alert incomplete A-USDT 1h: RuntimeError
+2026-12-06 14:12:52,710 INFO P07 dispatch outcomes: {'partial_delivery': 1, 'shutdown_deferred': 1}
+2026-12-06 14:12:52,710 INFO P05 cumulative API metrics: {'attempts': 4, 'successful_requests': 4, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,710 INFO Scan cycle ended. State saved. Total cycle 0.01s; see P06 coverage above.
+2026-12-06 14:12:52,710 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.008, "dispatch": {"partial_delivery": 1, "shutdown_deferred": 1}, "dispatch_deferred_pairs": 2, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,711 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,711 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,711 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,714 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:52,718 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.012977835999663512
+2026-12-06 14:12:52,722 INFO P07 dispatch outcomes: {'sent': 1, 'neutral': 1}
+2026-12-06 14:12:52,722 INFO P05 cumulative API metrics: {'attempts': 8, 'successful_requests': 8, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,722 INFO Scan cycle ended. State saved. Total cycle 0.01s; see P06 coverage above.
+2026-12-06 14:12:52,722 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.011, "dispatch": {"neutral": 1, "sent": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.003, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,727 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,727 INFO Found 2 active USDT contracts
+2026-12-06 14:12:52,727 INFO Loading 24h ticker information...
+2026-12-06 14:12:52,728 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=shutdown
+2026-12-06 14:12:52,729 INFO P07 dispatch outcomes: {'sent': 1, 'shutdown_deferred': 1}
+2026-12-06 14:12:52,729 INFO P05 cumulative API metrics: {'attempts': 2, 'successful_requests': 2, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:52,729 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:52,729 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.003, "dispatch": {"sent": 1, "shutdown_deferred": 1}, "dispatch_deferred_pairs": 1, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.001, "stop_reason": "shutdown", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:52,734 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:52,735 INFO Found 1200 active USDT contracts
+2026-12-06 14:12:52,735 INFO Loading 24h ticker information...
+2026-12-06 14:12:53,599 INFO P06 coverage: validated 1200/1200 (100.00%); missing 0; attempted pairs 1200; pair attempts 1200; first-pass successes 1200; recovered 0; unattempted 0; scan 0.86s; stop=none
+2026-12-06 14:12:53,603 INFO P07 dispatch outcomes: {'neutral': 1200}
+2026-12-06 14:12:53,603 INFO P05 cumulative API metrics: {'attempts': 1202, 'successful_requests': 1202, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:53,603 INFO Scan cycle ended. State saved. Total cycle 0.87s; see P06 coverage above.
+2026-12-06 14:12:53,603 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.87, "dispatch": {"neutral": 1200}, "dispatch_deferred_pairs": 0, "expected_pairs": 1200, "missing_pairs": 0, "pair_attempts": 1200, "recovered_pairs": 0, "scan_seconds": 0.862, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 1200, "validated": 1200}}, "unattempted_pairs": 0, "validated_pairs": 1200}
+2026-12-06 14:12:53,609 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:53,610 INFO Found 2 active USDT contracts
+2026-12-06 14:12:53,610 INFO Loading 24h ticker information...
+2026-12-06 14:12:53,612 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:53,616 ERROR P09 send outcome status=uncertain type=RequestException
+2026-12-06 14:12:53,620 INFO P09 Telegram acknowledgement destination=VIP elapsed=0.007910484000149154
+2026-12-06 14:12:53,620 ERROR P09 alert incomplete A-USDT 1h: RuntimeError
+2026-12-06 14:12:53,622 INFO P07 dispatch outcomes: {'partial_delivery': 1, 'neutral': 1}
+2026-12-06 14:12:53,622 INFO P05 cumulative API metrics: {'attempts': 4, 'successful_requests': 4, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:53,622 INFO Scan cycle ended. State saved. Total cycle 0.01s; see P06 coverage above.
+2026-12-06 14:12:53,622 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.013, "dispatch": {"neutral": 1, "partial_delivery": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+2026-12-06 14:12:53,623 INFO Loading active BingX USDT perpetual contracts...
+2026-12-06 14:12:53,623 INFO Found 2 active USDT contracts
+2026-12-06 14:12:53,623 INFO Loading 24h ticker information...
+2026-12-06 14:12:53,625 INFO P06 coverage: validated 2/2 (100.00%); missing 0; attempted pairs 2; pair attempts 2; first-pass successes 2; recovered 0; unattempted 0; scan 0.00s; stop=none
+2026-12-06 14:12:53,626 INFO P07 dispatch outcomes: {'delivery_uncertain': 1, 'neutral': 1}
+2026-12-06 14:12:53,626 INFO P05 cumulative API metrics: {'attempts': 8, 'successful_requests': 8, 'interval_seconds': 0, 'cooldown_remaining_seconds': 0}
+2026-12-06 14:12:53,627 INFO Scan cycle ended. State saved. Total cycle 0.00s; see P06 coverage above.
+2026-12-06 14:12:53,627 INFO P14 cycle report {"coverage_percent": 100.0, "cycle_seconds": 0.004, "dispatch": {"delivery_uncertain": 1, "neutral": 1}, "dispatch_deferred_pairs": 0, "expected_pairs": 2, "missing_pairs": 0, "pair_attempts": 2, "recovered_pairs": 0, "scan_seconds": 0.002, "stop_reason": "none", "timeframes": {"1d": {"expected": 0, "validated": 0}, "1h": {"expected": 2, "validated": 2}}, "unattempted_pairs": 0, "validated_pairs": 2}
+----------------------------------------------------------------------
+Ran 369 tests in 4.615s
+
+OK
+{
+  "scope": "public read-only sample, not full market coverage or chart parity",
+  "contracts": null,
+  "pairs": [],
+  "errors": [
+    "Contracts: RuntimeError"
+  ],
+  "chart_parity": "pending independent chart evidence",
+  "seconds": 0.0,
+  "api": {
+    "interval_seconds": 1.05,
+    "cooldown_remaining_seconds": 0
+  },
+  "sample_pass": false
+}
+Synthetic encrypted artifact restored and validated; production migration not tested.
+{
+  "scope": "public read-only sample, not full market coverage or chart parity",
+  "contracts": 2,
+  "pairs": [
+    {
+      "symbol": "BTC-USDT",
+      "timeframe": "1h",
+      "rsi": 50.0,
+      "signal_price_decimal": "1",
+      "candle_time": 100,
+      "candle_status": "Live",
+      "candle_count": 100,
+      "requested_ms": 101,
+      "observed_ms": 102,
+      "seconds": 0.0,
+      "observed_at": "2026-12-06T14:12:51.045940+00:00"
+    },
+    {
+      "symbol": "ETH-USDT",
+      "timeframe": "1h",
+      "rsi": 50.0,
+      "signal_price_decimal": "1",
+      "candle_time": 100,
+      "candle_status": "Live",
+      "candle_count": 100,
+      "requested_ms": 101,
+      "observed_ms": 102,
+      "seconds": 0.0,
+      "observed_at": "2026-12-06T14:12:51.045967+00:00"
+    }
+  ],
+  "errors": [
+    "Expected reference contract missing"
+  ],
+  "chart_parity": "pending independent chart evidence",
+  "ticker_rows": 3,
+  "ticker_sample": {
+    "BTC-USDT": true,
+    "ETH-USDT": true
+  },
+  "seconds": 0.0,
+  "api": {
+    "interval_seconds": 1.05,
+    "cooldown_remaining_seconds": 0
+  },
+  "sample_pass": false
+}
+{
+  "scope": "public read-only sample, not full market coverage or chart parity",
+  "contracts": 3,
+  "pairs": [
+    {
+      "symbol": "BTC-USDT",
+      "timeframe": "1h",
+      "rsi": 50.0,
+      "signal_price_decimal": "1",
+      "candle_time": 100,
+      "candle_status": "Live",
+      "candle_count": 100,
+      "requested_ms": 101,
+      "observed_ms": 102,
+      "seconds": 0.0,
+      "observed_at": "2026-12-06T14:12:51.048159+00:00"
+    }
+  ],
+  "errors": [
+    "ETH-USDT 1h: RuntimeError",
+    "SOL-USDT 1h: RuntimeError"
+  ],
+  "chart_parity": "pending independent chart evidence",
+  "ticker_rows": 3,
+  "ticker_sample": {
+    "BTC-USDT": true,
+    "ETH-USDT": true,
+    "SOL-USDT": true
+  },
+  "seconds": 0.0,
+  "api": {
+    "interval_seconds": 1.05,
+    "cooldown_remaining_seconds": 0
+  },
+  "sample_pass": false
+}
+Private test message and edit confirmed; send ACK delay 0.000s. No VIP channel test.
+{
+  "scope": "public read-only sample, not full market coverage or chart parity",
+  "contracts": 3,
+  "pairs": [
+    {
+      "symbol": "BTC-USDT",
+      "timeframe": "1h",
+      "rsi": 50.0,
+      "signal_price_decimal": "1",
+      "candle_time": 100,
+      "candle_status": "Live",
+      "candle_count": 100,
+      "requested_ms": 101,
+      "observed_ms": 102,
+      "seconds": 0.0,
+      "observed_at": "2026-12-06T14:12:51.051530+00:00"
+    },
+    {
+      "symbol": "ETH-USDT",
+      "timeframe": "1h",
+      "rsi": 50.0,
+      "signal_price_decimal": "1",
+      "candle_time": 100,
+      "candle_status": "Live",
+      "candle_count": 100,
+      "requested_ms": 101,
+      "observed_ms": 102,
+      "seconds": 0.0,
+      "observed_at": "2026-12-06T14:12:51.051544+00:00"
+    },
+    {
+      "symbol": "SOL-USDT",
+      "timeframe": "1h",
+      "rsi": 50.0,
+      "signal_price_decimal": "1",
+      "candle_time": 100,
+      "candle_status": "Live",
+      "candle_count": 100,
+      "requested_ms": 101,
+      "observed_ms": 102,
+      "seconds": 0.0,
+      "observed_at": "2026-12-06T14:12:51.051549+00:00"
+    }
+  ],
+  "errors": [],
+  "chart_parity": "pending independent chart evidence",
+  "ticker_rows": 3,
+  "ticker_sample": {
+    "BTC-USDT": true,
+    "ETH-USDT": true,
+    "SOL-USDT": true
+  },
+  "seconds": 0.0,
+  "api": {
+    "interval_seconds": 1.05,
+    "cooldown_remaining_seconds": 0
+  },
+  "sample_pass": true
+}
+{
+  "scope": "public read-only sample, not full market coverage or chart parity",
+  "contracts": 3,
+  "pairs": [
+    {
+      "symbol": "BTC-USDT",
+      "timeframe": "1h",
+      "rsi": 50.0,
+      "signal_price_decimal": "1",
+      "candle_time": 100,
+      "candle_status": "Live",
+      "candle_count": 100,
+      "requested_ms": 101,
+      "observed_ms": 102,
+      "seconds": 0.0,
+      "observed_at": "2026-12-06T14:12:51.051809+00:00"
+    },
+    {
+      "symbol": "ETH-USDT",
+      "timeframe": "1h",
+      "rsi": 50.0,
+      "signal_price_decimal": "1",
+      "candle_time": 100,
+      "candle_status": "Live",
+      "candle_count": 100,
+      "requested_ms": 101,
+      "observed_ms": 102,
+      "seconds": 0.0,
+      "observed_at": "2026-12-06T14:12:51.051819+00:00"
+    },
+    {
+      "symbol": "SOL-USDT",
+      "timeframe": "1h",
+      "rsi": 50.0,
+      "signal_price_decimal": "1",
+      "candle_time": 100,
+      "candle_status": "Live",
+      "candle_count": 100,
+      "requested_ms": 101,
+      "observed_ms": 102,
+      "seconds": 0.0,
+      "observed_at": "2026-12-06T14:12:51.051823+00:00"
+    }
+  ],
+  "errors": [
+    "Missing sample ticker volume/timestamp"
+  ],
+  "chart_parity": "pending independent chart evidence",
+  "ticker_rows": 0,
+  "ticker_sample": {
+    "BTC-USDT": false,
+    "ETH-USDT": false,
+    "SOL-USDT": false
+  },
+  "seconds": 0.0,
+  "api": {
+    "interval_seconds": 1.05,
+    "cooldown_remaining_seconds": 0
+  },
+  "sample_pass": false
+}

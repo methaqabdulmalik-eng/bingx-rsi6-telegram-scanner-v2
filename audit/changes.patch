@@ -1,0 +1,787 @@
+--- old/README.md
++++ new/README.md
+@@ -1,3 +1,5 @@
+-# BingX RSI 6 Scanner V2
+-
+-P16 isolated validation only. No scheduled production scanner or production secrets. Run the P16 Isolated Validation workflow manually with telegram_private_test disabled for the initial read-only market probe.
++# BingX RSI 6 Scanner V2 — R00.3a candidate
++NOT PRODUCTION. Rebuilt from R00.1; not recovered P22 source.
++1h only, Wilder RSI-6, LONG <=5, SHORT >=98, RATS-USDT excluded, 100 consecutive candles required, unknown candle boundary rejected. Telegram final template updated; Pending until acknowledgement; 10X (safety) is display text only, not a safety claim. No order execution.
++Offline test procedure: in an isolated copy only, create `.github/workflows/scan.yml` from `docs/P16_production_scan.yml.disabled` for historical workflow assertions, run `python -m unittest discover -s tests -q`, then remove the temporary workflow. Do not commit or activate the workflow. Historical generic validators and archived state fixtures may retain 1d support; active scanner and pilot loops are hourly only.
++No real market/Telegram test, P18.1 history repair, throughput certification, or production approval yet.
+
+--- old/market_data.py
++++ new/market_data.py
+@@ -126,3 +126,14 @@
+     if requested_ms >= candles[-1]['time'] + 2 * step:
+         raise MarketDataError("Stale candle history: latest candle is older than previous interval")
+     return candles
++
++
++def eligible_contracts(data):
++    """Retain raw market validation; log explicit operator exclusion."""
++    symbols = active_contracts(data)
++    if "RATS-USDT" in symbols:
++        logging.info("Excluded by operator policy: RATS-USDT")
++    result = [s for s in symbols if s != "RATS-USDT"]
++    if not result:
++        raise MarketDataError("No eligible active USDT contracts")
++    return result
+
+--- old/message_formatter.py
++++ new/message_formatter.py
+@@ -35,6 +35,9 @@
+         d = decimal_value(value, allow_zero=True)
+     except ValueError:
+         return 'N/A'
++    for factor, suffix in ((Decimal('1000000000'), 'B'), (Decimal('1000000'), 'M')):
++        if d >= factor:
++            return f'{d / factor:,.2f}{suffix} USDT'
+     text = format(d, ',f')
+     if '.' in text:
+         text = text.rstrip('0').rstrip('.')
+@@ -55,7 +58,7 @@
+     rsi = decimal_value(rsi, allow_zero=True)
+     if rsi > 100:
+         raise ValueError('Invalid RSI')
+-    if timeframe.lower() not in ('1h', '1d'):
++    if timeframe.lower() != '1h':
+         raise ValueError('Invalid timeframe')
+     status = candle_status if candle_status in ('Live', 'Closed') else 'Unknown'
+     if sent_at is None and delay_seconds is not None:
+@@ -63,13 +66,12 @@
+     if delay_seconds is not None and (not math.isfinite(delay_seconds) or delay_seconds < 0):
+         raise ValueError('Invalid delay')
+     sent = 'Pending' if sent_at is None else timestamp(sent_at)
+-    delay = ('Pending' if sent_at is None else 'N/A') if delay_seconds is None else f'{delay_seconds:.3f} sec'
+-    candle = datetime.fromtimestamp(candle_time / 1000, LOCAL_TZ).strftime('%I:%M %p')
++    delay = ('Pending' if sent_at is None else 'N/A') if delay_seconds is None else f'{delay_seconds * 1000:.0f} ms'
+     emoji = '🟢' if direction == 'LONG' else '🔴'
+-    lines = [f'Coin: {symbol}', f'Timeframe: {timeframe.upper()}',
+-             f'Signal: {direction} {emoji}{rsi:.2f}', '',
+-             f'Price: {price_text(price)} USDT', f'Signal detected: {timestamp(detected_at)}',
+-             f'Telegram sent: {sent}', f'Total Delay: {delay}',
+-             f'Volume: 24h Volume {volume_text}', f'Candle time: {candle}',
+-             f'Candle status: {status}', 'Developer: AlHakimi']
+-    return '\n'.join(f'<b>{html.escape(line)}</b>' if line else '' for line in lines)
++    lines = ['BingX (VIP trading coins)', f'Coin: {symbol}', '',
++             'Timeframe: 1H', f'Signal: {direction} {emoji}',
++             'LEVERAGE : 10X (safety)', f'Price: {price_text(price)} USDT', '',
++             f'Detection Time: {timestamp(detected_at)}', f'Send Time: {sent}',
++             f'Total Delay: {delay}', '', f'24H Volume: {volume_text}',
++             f'Candle Status: {status}', '', 'Developer: Alhakimi']
++    return '\n'.join(html.escape(line) for line in lines)
+
+--- old/scanner.py
++++ new/scanner.py
+@@ -15,7 +15,7 @@
+ from bingx_client import BingXClient
+ from scan_engine import scan_pairs, next_cycle_delay
+ 
+-from market_data import MarketDataError, active_contracts, validate_klines, number, integer, MIN_EPOCH_MS
++from market_data import MarketDataError, eligible_contracts, validate_klines, number, integer, MIN_EPOCH_MS
+ from rsi_engine import calculate_rsi as wilder_rsi
+ from message_formatter import build_message, volume_text as format_volume_snapshot
+ from delivery_state import new_record, restore_fields
+@@ -52,11 +52,6 @@
+         "long": 5.0,
+         "short": 98.0,
+     },
+-    "1d": {
+-        "interval": "1d",
+-        "long": 8.0,
+-        "short": 96.0,
+-    },
+ }
+ 
+ KLINE_LIMIT = 100
+@@ -155,7 +150,7 @@
+         "/openApi/swap/v2/quote/contracts"
+     )
+ 
+-    return active_contracts(data)
++    return eligible_contracts(data)
+ 
+ 
+ def get_24h_ticker_map():
+@@ -210,6 +205,8 @@
+ 
+ def get_klines(symbol, interval):
+ 
++    if interval != "1h" or symbol.upper() == "RATS-USDT":
++        raise MarketDataError("Excluded symbol or timeframe")
+     requested_ms = time.time_ns() // 1_000_000
+     data = bingx_get(
+         "/openApi/swap/v3/quote/klines",
+@@ -218,14 +215,13 @@
+     observed_ms = time.time_ns() // 1_000_000
+     try:
+         candles = validate_klines(
+-            data, interval, min_count=RSI_LENGTH + 1, limit=KLINE_LIMIT,
++            data, interval, min_count=KLINE_LIMIT, limit=KLINE_LIMIT,
+             requested_ms=requested_ms, observed_ms=observed_ms,
+         )
+     except MarketDataError as exc:
+         raise MarketDataError(f"{symbol} {interval}: {exc}") from exc
+-    if len(candles) < KLINE_LIMIT:
+-        logging.warning("Short candle history %s %s: %s/%s; RSI warm-up not guaranteed",
+-                        symbol, interval, len(candles), KLINE_LIMIT)
++    if candles[-1]["status"] == "Unknown":
++        raise MarketDataError("Candle boundary finality unknown")
+     return candles
+ 
+ 
+@@ -244,6 +240,10 @@
+ def scan_one_timeframe(symbol, timeframe):
+     """One pair; propagate failures so P06 can account for and reschedule them."""
+     candles = get_klines(symbol, TIMEFRAMES[timeframe]["interval"])
++    if len(candles) != KLINE_LIMIT:
++        raise MarketDataError(f"Not enough candles: {len(candles)}/{KLINE_LIMIT}")
++    if candles[-1]["status"] not in ("Live", "Closed"):
++        raise MarketDataError("Candle boundary finality unknown")
+     rsi = calculate_rsi([candle.get("close_decimal", candle["close"]) for candle in candles])
+     return {
+         "symbol": symbol,
+@@ -615,6 +615,8 @@
+ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None):
+     """Single-writer active-zone deduplication, with independent destination receipts."""
+     symbol, timeframe = item["symbol"], item["timeframe"]
++    if timeframe not in TIMEFRAMES or symbol.upper() == "RATS-USDT":
++        return "excluded_by_policy"
+     state_key = f"{symbol}|{timeframe}"
+     zones = state["zones"]
+     records = state.setdefault("deliveries", {})
+
+--- old/tests/test_baseline.py
++++ new/tests/test_baseline.py
+@@ -29,7 +29,7 @@
+ 
+     def test_strategy(self):
+         self.assertEqual(s.RSI_LENGTH, 6)
+-        self.assertEqual([(s.TIMEFRAMES[k]['long'], s.TIMEFRAMES[k]['short']) for k in ('1h','1d')], [(5,98),(8,96)])
++        self.assertEqual([(s.TIMEFRAMES[k]['long'], s.TIMEFRAMES[k]['short']) for k in ('1h',)], [(5,98)])
+     def test_rsi_rising(self): self.assertEqual(s.calculate_rsi(list(range(1,101))),100)
+     def test_rsi_falling(self): self.assertEqual(s.calculate_rsi(list(range(100,0,-1))),0)
+     def test_rsi_flat(self): self.assertEqual(s.calculate_rsi([10]*100),50)
+@@ -37,7 +37,7 @@
+     def test_rsi_wilder_seed(self): self.assertAlmostEqual(s.calculate_rsi([10,12,11,13,12,14,13]), 100*6/9, places=10)
+     def test_rsi_wilder_update(self): self.assertAlmostEqual(s.calculate_rsi([10,12,11,13,12,14,13,15]), 100*14/19, places=10)
+     def test_boundaries(self):
+-        for tf, lo, hi in [('1h',5,98),('1d',8,96)]:
++        for tf, lo, hi in [('1h',5,98)]:
+             with self.subTest(tf=tf):
+                 for v, expected in [(lo,'long'),(lo+0.0001,None),(hi-0.0001,None),(hi,'short')]:
+                     self.assertEqual(s.get_signal(tf,v)[0], expected)
+@@ -47,7 +47,7 @@
+             self.assertEqual(s.get_active_usdt_contracts(),['BTC-USDT','SOL-USDT'])
+     def test_candles_sorted(self):
+         last = (time.time_ns() // 1_000_000 // 3_600_000) * 3_600_000
+-        times = [last - i * 3_600_000 for i in reversed(range(7))]
++        times = [last - i * 3_600_000 for i in reversed(range(100))]
+         data = [{'time':str(t),'open':'1','high':'2','low':'1','close':'2','volume':'0'} for t in reversed(times)]
+         with patch.object(s,'bingx_get',return_value=data):
+             self.assertEqual([x['time'] for x in s.get_klines('X-USDT','1h')],times)
+@@ -91,7 +91,7 @@
+             calls=api.call_args_list
+             self.assertEqual([c.args[0] for c in calls],['sendMessage','sendMessage','editMessageText','editMessageText'])
+             self.assertEqual([c.args[1]['chat_id'] for c in calls[:2]],['123','-100456'])
+-            self.assertIn('Developer: AlHakimi',calls[0].args[1]['text'])
++            self.assertIn('Developer: Alhakimi',calls[0].args[1]['text'])
+     def test_scan_duplicate_and_rearm(self):
+         state={'zones':{}}
+         item={'symbol':'X-USDT','timeframe':'1h','rsi':4,'candle_time':0,'signal_price':10}
+
+--- old/tests/test_delivery_state.py
++++ new/tests/test_delivery_state.py
+@@ -89,7 +89,7 @@
+     def test_opposite_zone_is_new_episode(self):
+         self.dispatch(responses=[1,s.TelegramRejected(403)])
+         out,sends,_ = self.dispatch(item(99),responses=[2,3]); self.assertEqual(out,'sent')
+-        self.assertEqual(len(sends),2); self.assertTrue(all('SHORT 🔴99.00' in p['text'] for p in sends))
++        self.assertEqual(len(sends),2); self.assertTrue(all('SHORT 🔴' in p['text'] for p in sends))
+ 
+     def test_opposite_failed_then_return_does_not_suppress_new_episode(self):
+         self.dispatch(responses=[1,2]); self.dispatch(item(99),responses=[s.TelegramRejected(403),s.TelegramRejected(403)])
+@@ -97,8 +97,8 @@
+ 
+     def test_timeframes_are_independent(self):
+         self.dispatch(responses=[1,s.TelegramRejected(403)])
+-        out,sends,_ = self.dispatch(item(tf='1d'),responses=[2,3]); self.assertEqual(out,'sent'); self.assertEqual(len(sends),2)
+-        self.assertIn(KEY,self.state['deliveries']); self.assertEqual(self.state['zones'],{'BTC-USDT|1d':'long'})
++        out,sends,_ = self.dispatch(item(tf='1d'),responses=[2,3]); self.assertEqual(out,'excluded_by_policy'); self.assertEqual(len(sends),0)
++        self.assertIn(KEY,self.state['deliveries']); self.assertEqual(self.state['zones'],{})
+ 
+     def test_restart_keeps_receipt_and_original_snapshot(self):
+         self.dispatch(responses=[1,s.TelegramRejected(403)])
+
+--- old/tests/test_dispatch.py
++++ new/tests/test_dispatch.py
+@@ -42,18 +42,18 @@
+             observed.append(sent.wait(2))
+             return row(symbol, tf)
+         r = self.cycle({'zones':{}}, scan, lambda **kw: sent.set())
+-        self.assertEqual(observed, [True]*3)
++        self.assertEqual(observed, [True])
+         self.assertEqual(r.coverage,100)
+-        self.assertEqual(r.dispatch_counts, {'sent':1,'neutral':3})
++        self.assertEqual(r.dispatch_counts, {'sent':1,'neutral':1})
+ 
+     def test_slow_telegram_does_not_block_remaining_scan(self):
+         started = threading.Event(); scan_end = threading.Event(); observed=[]
+         def scan(symbol, tf):
+             if (symbol, tf) == ('A','1h'):
+                 return row(symbol, tf,4)
+-            if (symbol,tf)==('A','1d'):
++            if (symbol,tf)==('B','1h'):
+                 observed.append(started.wait(2))
+-            if (symbol,tf)==('B','1d'):
++            if (symbol,tf)==('B','1h'):
+                 scan_end.set()
+             return row(symbol,tf)
+         def send(**kw):
+@@ -73,7 +73,7 @@
+             observed.append(first_request.wait(2)); return row(symbol,tf)
+         with patch.object(s,'telegram_api_request',side_effect=api) as mock,patch.object(s,'scan_one_timeframe',side_effect=scan):
+             r=s.scan_cycle({'zones':{}})
+-        self.assertEqual(observed,[True]*3)
++        self.assertEqual(observed,[True])
+         self.assertEqual([c.args[0] for c in mock.call_args_list],['sendMessage','sendMessage','editMessageText','editMessageText'])
+         self.assertEqual(r.dispatch_counts['sent'],1)
+ 
+@@ -90,11 +90,11 @@
+         self.assertEqual(send.call_args.kwargs['volume_text'],'500 USDT')
+ 
+     def test_production_scan_attaches_timestamp_and_price(self):
+-        candles=[{'close':i+1,'time':i,'status':'Live'} for i in range(7)]
++        candles=[{'close':i+1,'time':i,'status':'Live'} for i in range(100)]
+         start=datetime.now(s.LOCAL_TZ); mono=time.monotonic()
+         with patch.object(s,'get_klines',return_value=candles):
+             item=s.scan_one_timeframe('A','1h')
+-        self.assertEqual(item['signal_price'],7)
++        self.assertEqual(item['signal_price'],100)
+         self.assertLessEqual(start,item['detected_at']); self.assertLessEqual(item['detected_at'],datetime.now(s.LOCAL_TZ))
+         self.assertLessEqual(mono,item['detected_monotonic'])
+ 
+@@ -105,7 +105,7 @@
+             if kw['symbol']=='A': raise RuntimeError('mock failure')
+         r=self.cycle(state,lambda symbol,tf:row(symbol,tf,4 if tf=='1h' else 50),send)
+         self.assertEqual(calls,['A','B']); self.assertEqual(state['zones'],{'B|1h':'long'})
+-        self.assertEqual(r.dispatch_counts,{'send_failed':1,'sent':1,'neutral':2})
++        self.assertEqual(r.dispatch_counts,{'send_failed':1,'sent':1})
+ 
+     def test_failed_send_retried_next_cycle(self):
+         state={'zones':{}}; scan=lambda symbol,tf:row(symbol,tf,4 if (symbol,tf)==('A','1h') else 50)
+
+--- old/tests/test_market_data.py
++++ new/tests/test_market_data.py
+@@ -100,7 +100,7 @@
+         state={'zones':{'X-USDT|1h':'long'}}
+         with patch.object(s,'get_active_usdt_contracts',return_value=['X-USDT']),patch.object(s,'get_24h_ticker_map',side_effect=RuntimeError('unavailable')),patch.object(s,'scan_one_timeframe',side_effect=MarketDataError('gap')),patch.object(s,'send_telegram_alert') as send,patch.object(s,'save_state'),self.assertLogs(level='INFO') as logs:
+             s.scan_cycle(state)
+-        self.assertIn('validated 0/2',' '.join(logs.output));self.assertEqual(state['zones'],{'X-USDT|1h':'long'});send.assert_not_called()
++        self.assertIn('validated 0/1',' '.join(logs.output));self.assertEqual(state['zones'],{'X-USDT|1h':'long'});send.assert_not_called()
+     def test_yemen_clock(self):
+         self.assertEqual(s.format_clock(0),'03:00 AM')
+ 
+
+--- old/tests/test_message_formatter.py
++++ new/tests/test_message_formatter.py
+@@ -23,21 +23,21 @@
+ class FormatterTests(unittest.TestCase):
+     def test_exact_approved_long(self):
+         final = build_message(**FIELDS, sent_at=DETECTED.replace(microsecond=850000), delay_seconds=.730)
+-        self.assertEqual(plain(final), 'Coin: BTC-USDT\nTimeframe: 1H\nSignal: LONG 🟢4.82\n\nPrice: 95,320.50 USDT\nSignal detected: 16:42:10.120\nTelegram sent: 16:42:10.850\nTotal Delay: 0.730 sec\nVolume: 24h Volume 1,250,000,000 USDT\nCandle time: 04:00 PM\nCandle status: Live\nDeveloper: AlHakimi')
++        self.assertEqual(plain(final), 'BingX (VIP trading coins)\nCoin: BTC-USDT\n\nTimeframe: 1H\nSignal: LONG 🟢\nLEVERAGE : 10X (safety)\nPrice: 95,320.50 USDT\n\nDetection Time: 16:42:10.120\nSend Time: 16:42:10.850\nTotal Delay: 730 ms\n\n24H Volume: 1,250,000,000 USDT\nCandle Status: Live\n\nDeveloper: Alhakimi')
+ 
+     def test_short_daily_closed(self):
+-        text=plain(build_message(**dict(FIELDS, direction='SHORT', rsi=98.64, timeframe='1d', candle_status='Closed')))
+-        self.assertIn('Timeframe: 1D\nSignal: SHORT 🔴98.64\n\n',text)
+-        self.assertIn('Candle status: Closed',text)
++        text=plain(build_message(**dict(FIELDS, direction='SHORT', rsi=98.64, timeframe='1h', candle_status='Closed')))
++        self.assertIn('Timeframe: 1H\nSignal: SHORT 🔴\n',text)
++        self.assertIn('Candle Status: Closed',text)
+ 
+     def test_pending_not_fabricated(self):
+         text=plain(build_message(**FIELDS))
+-        self.assertIn('Telegram sent: Pending\nTotal Delay: Pending',text)
++        self.assertIn('Send Time: Pending\nTotal Delay: Pending',text)
+         self.assertNotIn('0.000 sec',text)
+ 
+     def test_unknown_candle_status(self):
+         for status in ('Unknown',None,'invalid'):
+-            self.assertIn('Candle status: Unknown',plain(build_message(**dict(FIELDS,candle_status=status))))
++            self.assertIn('Candle Status: Unknown',plain(build_message(**dict(FIELDS,candle_status=status))))
+ 
+     def test_small_price_preserves_nonzero(self):
+         for price, expected in [('0.000000000000123','0.000000000000123'),('95320.5','95,320.50'),('1e-12','0.000000000001'),('12','12.00')]:
+@@ -50,11 +50,11 @@
+     def test_rsi_bounds_and_precision(self):
+         for value in (-1,101,'NaN',True):
+             with self.assertRaises(ValueError): build_message(**dict(FIELDS,rsi=value))
+-        self.assertIn('🟢5.00',plain(build_message(**dict(FIELDS,rsi=4.999))))
++        self.assertIn('LONG 🟢',plain(build_message(**dict(FIELDS,rsi=4.999))))
+         self.assertEqual(s.get_signal('1h',5.001),(None,None))
+ 
+     def test_volume_freshness_boundary_and_zero(self):
+-        self.assertEqual(volume_text('1250000000',VOLUME_MAX_AGE_SECONDS),'1,250,000,000 USDT')
++        self.assertEqual(volume_text('1250000000',VOLUME_MAX_AGE_SECONDS),'1.25B USDT')
+         self.assertEqual(volume_text(0,0),'0 USDT')
+         for age in (None,-1,float('nan'),VOLUME_MAX_AGE_SECONDS+.001):
+             self.assertEqual(volume_text(100,age),'N/A')
+@@ -91,12 +91,12 @@
+             self.send()
+         calls=api.call_args_list
+         self.assertEqual([c.args[0] for c in calls],['sendMessage','sendMessage','editMessageText','editMessageText'])
+-        self.assertIn('Telegram sent: Pending',plain(calls[0].args[1]['text']))
++        self.assertIn('Send Time: Pending',plain(calls[0].args[1]['text']))
+         self.assertEqual(calls[0].args[1]['text'],calls[1].args[1]['text'])
+-        for c, message, stamp, elapsed in zip(calls[2:],[1,2],['16:42:10.850','16:42:11.020'],['0.730','0.900']):
++        for c, message, stamp, elapsed in zip(calls[2:],[1,2],['16:42:10.850','16:42:11.020'],['730','900']):
+             payload=c.args[1]; self.assertEqual(payload['message_id'],message)
+-            self.assertIn('Telegram sent: '+stamp,plain(payload['text']))
+-            self.assertIn('Total Delay: '+elapsed+' sec',plain(payload['text']))
++            self.assertIn('Send Time: '+stamp,plain(payload['text']))
++            self.assertIn('Total Delay: '+elapsed+' ms',plain(payload['text']))
+ 
+     def test_edit_failure_never_resends(self):
+         with patch.object(s,'telegram_api_request',side_effect=[{'message_id':1},{'message_id':2},RuntimeError('edit'),{}]) as api,patch.object(s,'time') as clock:
+
+--- old/tests/test_p16_probe.py
++++ new/tests/test_p16_probe.py
+@@ -23,12 +23,12 @@
+         result=p.market_probe(self.path,**args)
+         return result,json.loads(self.path.read_text())
+     def test_sample(self):
+-        ok,r=self.probe(); self.assertTrue(ok); self.assertEqual(len(r['pairs']),6)
++        ok,r=self.probe(); self.assertTrue(ok); self.assertEqual(len(r['pairs']),3)
+         self.assertIn('pending',r['chart_parity']); self.assertIn('raw_candles',r['pairs'][0])
+     def test_missing_contract(self):
+-        ok,r=self.probe(contracts=lambda:SYMS[:2]); self.assertFalse(ok); self.assertEqual(len(r['pairs']),4)
++        ok,r=self.probe(contracts=lambda:SYMS[:2]); self.assertFalse(ok); self.assertEqual(len(r['pairs']),2)
+     def test_ticker_failure(self):
+-        ok,r=self.probe(tickers=lambda:{}); self.assertFalse(ok); self.assertEqual(len(r['pairs']),6)
++        ok,r=self.probe(tickers=lambda:{}); self.assertFalse(ok); self.assertEqual(len(r['pairs']),3)
+     def test_contract_failure(self):
+         scan=Mock(); ok,r=self.probe(contracts=Mock(side_effect=RuntimeError('secret')),scan=scan); self.assertFalse(ok); scan.assert_not_called(); self.assertNotIn('secret',str(r))
+     def test_pair_failure(self):
+
+--- old/tests/test_p171_scope_probe.py
++++ new/tests/test_p171_scope_probe.py
+@@ -84,15 +84,15 @@
+             send.assert_not_called();save.assert_not_called()
+         return ok,json.loads(self.path.read_text())
+     def test_sample_denominator(self):
+-        ok,r=self.run_case();self.assertTrue(ok);self.assertEqual((r['expected_pairs'],r['scope_expected_pairs'],r['validated_pairs'],r['metal_validated_pairs']),(10,6,6,4));self.assertFalse(r['full_scope_validated'])
++        ok,r=self.run_case();self.assertTrue(ok);self.assertEqual((r['expected_pairs'],r['scope_expected_pairs'],r['validated_pairs'],r['metal_validated_pairs']),(5,3,3,2));self.assertFalse(r['full_scope_validated'])
+     def test_closed_not_success(self):
+-        ok,r=self.run_case(sched=[row(G,status='close'),row(S),row(O),row(A,'nonCryptoStock')]);self.assertTrue(ok);self.assertEqual(r['scope_expected_pairs'],6);self.assertEqual(r['validated_pairs'],4);self.assertFalse(r['provisional_full_scope_scan'])
++        ok,r=self.run_case(sched=[row(G,status='close'),row(S),row(O),row(A,'nonCryptoStock')]);self.assertTrue(ok);self.assertEqual(r['scope_expected_pairs'],3);self.assertEqual(r['validated_pairs'],2);self.assertFalse(r['provisional_full_scope_scan'])
+     def test_unknown_in_full(self):
+-        ok,r=self.run_case('full',rows=[contract(G),contract(B),contract('NCCONEW-USDT')],sched=[row(G),row('NCCONEW-USDT')]);self.assertFalse(ok);self.assertEqual(r['unresolved_pairs'],2)
++        ok,r=self.run_case('full',rows=[contract(G),contract(B),contract('NCCONEW-USDT')],sched=[row(G),row('NCCONEW-USDT')]);self.assertFalse(ok);self.assertEqual(r['unresolved_pairs'],1)
+     def test_status_and_currency(self):
+         ok,r=self.run_case('classify',rows=[contract(G),contract(B),contract('A-USDT',25),contract('I-USDT',0),contract('X-USDC',currency='USDC')],sched=[row(G)]);self.assertTrue(ok);self.assertEqual(r['contracts'],2);self.assertEqual(r['non_active_or_undocumented_usdt'],[['A-USDT',25],['I-USDT',0]])
+     def test_schedule_failure_retains_denominator(self):
+-        ok,r=self.run_case(sched=[]);self.assertFalse(ok);self.assertEqual(r['outcome_counts'],{'classification_unavailable':10})
++        ok,r=self.run_case(sched=[]);self.assertFalse(ok);self.assertEqual(r['outcome_counts'],{'classification_unavailable':5})
+     def test_classify_no_requests_for_candles(self):
+         ok,r=self.run_case('classify',scan=lambda *a:self.fail('no scans'));self.assertTrue(ok);self.assertEqual(r['selected_pairs'],0)
+     def test_unattempted_scope_not_false_green(self):
+
+--- old/tests/test_p17_market_probe.py
++++ new/tests/test_p17_market_probe.py
+@@ -68,18 +68,18 @@
+             send.assert_not_called();save.assert_not_called()
+         return ok,json.loads(self.path.read_text())
+     def test_sample_denominators(self):
+-        ok,r=self.run_case(); self.assertTrue(ok);self.assertEqual(r['expected_pairs'],6);self.assertEqual(r['validated_pairs'],2)
++        ok,r=self.run_case(); self.assertTrue(ok);self.assertEqual(r['expected_pairs'],3);self.assertEqual(r['validated_pairs'],1)
+         self.assertEqual(r['selected_coverage_percent'],100);self.assertAlmostEqual(r['overall_coverage_percent'],100/3);self.assertFalse(r['full_market_validated'])
+-        self.assertEqual(sum(r['outcome_counts'].values()),6)
++        self.assertEqual(sum(r['outcome_counts'].values()),3)
+     def test_full_not_false_green(self):
+-        ok,r=self.run_case('full');self.assertFalse(ok);self.assertEqual(r['validated_pairs'],2)
++        ok,r=self.run_case('full');self.assertFalse(ok);self.assertEqual(r['validated_pairs'],1)
+     def test_classify_no_scan(self):
+         ok,r=self.run_case('classify',scan=lambda *a:self.fail('no scan'));self.assertTrue(ok);self.assertEqual(r['validated_pairs'],0)
+     def test_schedule_failure_accounted(self):
+-        ok,r=self.run_case(sched=lambda:[]);self.assertFalse(ok);self.assertEqual(r['outcome_counts'],{'classification_unavailable':6})
++        ok,r=self.run_case(sched=lambda:[]);self.assertFalse(ok);self.assertEqual(r['outcome_counts'],{'classification_unavailable':3})
+     def test_short_no_retry(self):
+         def scan(*a): raise MarketDataError('Not enough candles: 40/100')
+-        ok,r=self.run_case(scan=scan);self.assertFalse(ok);self.assertEqual(r['pair_attempts'],2);self.assertEqual(r['outcome_counts']['insufficient_history'],2)
++        ok,r=self.run_case(scan=scan);self.assertFalse(ok);self.assertEqual(r['pair_attempts'],1);self.assertEqual(r['outcome_counts']['insufficient_history'],1)
+     def test_ticker_missing(self):
+         ok,r=self.run_case(tickers=lambda:{});self.assertFalse(ok);self.assertEqual(r['ticker_missing_volume_or_timestamp'],['BTC-USDT'])
+     def test_all_strict_full(self):
+
+--- old/tests/test_p18_speed_probe.py
++++ new/tests/test_p18_speed_probe.py
+@@ -93,35 +93,35 @@
+             send.assert_not_called();save.assert_not_called()
+         return ok,json.loads(self.path.read_text()),calls
+     def test_scope_and_full(self):
+-        ok,r,c=self.run_case();self.assertTrue(ok);self.assertEqual(r['scope_expected_pairs'],6);self.assertEqual(r['validated_pairs'],6);self.assertEqual(len(c),9)
++        ok,r,c=self.run_case();self.assertTrue(ok);self.assertEqual(r['scope_expected_pairs'],3);self.assertEqual(r['validated_pairs'],3);self.assertEqual(len(c),6)
+         self.assertFalse(r['production_ready']);self.assertFalse(r['classification_certified']);self.assertFalse(r['chart_parity_certified'])
+     def test_short_no_retry(self):
+-        ok,r,c=self.run_case(kline=lambda q:fixture(q['interval'],count=40));self.assertFalse(ok);self.assertEqual(len(c),9);self.assertEqual(r['outcome_counts']['insufficient_history'],6)
++        ok,r,c=self.run_case(kline=lambda q:fixture(q['interval'],count=40));self.assertFalse(ok);self.assertEqual(len(c),6);self.assertEqual(r['outcome_counts']['insufficient_history'],3)
+     def test_gap_not_retried(self):
+         def bad(q):
+             f=fixture(q['interval']);f[0]['time']-=2*86400000;return f
+-        ok,r,c=self.run_case(kline=bad);self.assertFalse(ok);self.assertEqual(len(c),9);self.assertEqual(r['validated_pairs'],0)
++        ok,r,c=self.run_case(kline=bad);self.assertFalse(ok);self.assertEqual(len(c),6);self.assertEqual(r['validated_pairs'],0)
+     def test_closed_not_counted(self):
+-        ok,r,c=self.run_case(sched=[row(G,status='close'),row(S),row(O),row(A,'nonCryptoStock')]);self.assertFalse(ok);self.assertEqual(r['scope_expected_pairs'],6);self.assertEqual(r['validated_pairs'],4);self.assertEqual(r['outcome_counts']['market_closed_or_paused'],2)
++        ok,r,c=self.run_case(sched=[row(G,status='close'),row(S),row(O),row(A,'nonCryptoStock')]);self.assertFalse(ok);self.assertEqual(r['scope_expected_pairs'],3);self.assertEqual(r['validated_pairs'],2);self.assertEqual(r['outcome_counts']['market_closed_or_paused'],1)
+     def test_status_25_audit(self):
+         missing='NCCOXAGEUR2USD-USDT';rs=[contract(B),contract(G),contract(missing,25)];rs[-1]['apiStateOpen']='false'
+         ok,r,c=self.run_case(rows=rs,sched=[row(G)]);self.assertTrue(ok);self.assertEqual(r['status_evidence'][0]['status'],25);self.assertTrue(r['status_evidence'][0]['known_metal_registry']);self.assertEqual(r['status_evidence'][0]['apiStateOpen'],'false')
+         self.assertNotIn(missing,[q['symbol'] for _,q in c if q])
+     def test_unknown_commodity(self):
+-        u='NCCONEW-USDT';ok,r,c=self.run_case(rows=[contract(B),contract(u)],sched=[row(u)]);self.assertFalse(ok);self.assertEqual(r['unresolved_pairs'],2)
++        u='NCCONEW-USDT';ok,r,c=self.run_case(rows=[contract(B),contract(u)],sched=[row(u)]);self.assertFalse(ok);self.assertEqual(r['unresolved_pairs'],1)
+     def test_deadline(self):
+-        ok,r,c=self.run_case(advance=31);self.assertFalse(ok);self.assertEqual(r['stop_reason'],'deadline');self.assertEqual(r['attempted_pairs'],2);self.assertEqual(r['outcome_counts']['not_attempted'],4)
++        ok,r,c=self.run_case(advance=31);self.assertFalse(ok);self.assertEqual(r['stop_reason'],'deadline');self.assertEqual(r['attempted_pairs'],2);self.assertEqual(r['outcome_counts']['not_attempted'],1)
+     def test_ticker_missing(self):
+         ok,r,c=self.run_case(tickers=[]);self.assertFalse(ok);self.assertEqual(len(r['ticker_missing']),3)
+     def test_schedule_failure(self):
+-        ok,r,c=self.run_case(sched=[]);self.assertFalse(ok);self.assertEqual(r['outcome_counts']['classification_unavailable'],10)
++        ok,r,c=self.run_case(sched=[]);self.assertFalse(ok);self.assertEqual(r['outcome_counts']['classification_unavailable'],5)
+     def test_sample_not_full(self):
+         rs=[contract(B),contract(G)]+[contract(f'COIN{i}-USDT') for i in range(12)]
+-        ok,r,c=self.run_case(rows=rs,sched=[row(G)],mode='sample');self.assertTrue(ok);self.assertEqual(r['selected_pairs'],22);self.assertEqual(r['scope_expected_pairs'],28);self.assertFalse(r['provisional_full_scope_scan'])
++        ok,r,c=self.run_case(rows=rs,sched=[row(G)],mode='sample');self.assertTrue(ok);self.assertEqual(r['selected_pairs'],11);self.assertEqual(r['scope_expected_pairs'],14);self.assertFalse(r['provisional_full_scope_scan'])
+     def test_duplicate_ticker_rejected(self):
+         r={'symbol':B,'quoteVolume':'1','closeTime':NOW};self.assertEqual(p.ticker_valid([r,r]),set())
+     def test_systemic_circuit(self):
+         def fail(q):raise BingXRequestError('BingX test',systemic=True)
+-        ok,r,c=self.run_case(kline=fail);self.assertFalse(ok);self.assertEqual(r['stop_reason'],'systemic_failures');self.assertEqual(r['attempted_pairs'],4)
++        ok,r,c=self.run_case(kline=fail,rows=[contract(x) for x in (B,G,S,O,A,'ETH-USDT')]);self.assertFalse(ok);self.assertEqual(r['stop_reason'],'systemic_failures');self.assertEqual(r['attempted_pairs'],4)
+ 
+ if __name__=='__main__':unittest.main()
+
+--- old/tests/test_r003a.py
++++ new/tests/test_r003a.py
+@@ -0,0 +1,39 @@
++import unittest
++from datetime import datetime
++from unittest.mock import patch
++from test_baseline import s
++from market_data import MarketDataError
++from message_formatter import build_message,volume_text
++
++class R003a(unittest.TestCase):
++    def test_exact_both_messages(self):
++        t=datetime(2026,12,6,16,20,1,125000,tzinfo=s.LOCAL_TZ)
++        for direction,emoji,rsi in [('LONG','🟢',5),('SHORT','🔴',98)]:
++            fields=dict(symbol='BTC-USDT',timeframe='1h',direction=direction,rsi=rsi,price='85420.50',detected_at=t,volume_text=volume_text('125500000',0),candle_time=0,candle_status='Live',sent_at=t.replace(microsecond=480000),delay_seconds=.355)
++            expected=f'BingX (VIP trading coins)\nCoin: BTC-USDT\n\nTimeframe: 1H\nSignal: {direction} {emoji}\nLEVERAGE : 10X (safety)\nPrice: 85,420.50 USDT\n\nDetection Time: 16:20:01.125\nSend Time: 16:20:01.480\nTotal Delay: 355 ms\n\n24H Volume: 125.50M USDT\nCandle Status: Live\n\nDeveloper: Alhakimi'
++            self.assertEqual(build_message(**fields),expected)
++            with self.assertRaises(ValueError): build_message(**dict(fields,timeframe='1d'))
++    def test_excluded_no_network(self):
++        with patch.object(s,'bingx_get') as get:
++            for symbol,tf in [('RATS-USDT','1h'),('BTC-USDT','1d')]:
++                with self.assertRaises(MarketDataError): s.get_klines(symbol,tf)
++            get.assert_not_called()
++    def test_contract_filter(self):
++        rows=[dict(symbol=x,currency='USDT',status=1) for x in ('BTC-USDT','RATS-USDT')]
++        with patch.object(s,'bingx_get',return_value=rows): self.assertEqual(s.get_active_usdt_contracts(),['BTC-USDT'])
++    def test_short_history_never_calculates_rsi(self):
++        for count in (0,3,7,40,99):
++            with patch.object(s,'bingx_get',return_value=[{}]*count),patch.object(s,'calculate_rsi') as rsi:
++                with self.assertRaisesRegex(MarketDataError,'Not enough candles'): s.scan_one_timeframe('BTC-USDT','1h')
++                rsi.assert_not_called()
++    def test_unknown_never_calculates(self):
++        with patch.object(s,'get_klines',return_value=[{'status':'Unknown'}]*100),patch.object(s,'calculate_rsi') as rsi:
++            with self.assertRaisesRegex(MarketDataError,'finality unknown'): s.scan_one_timeframe('BTC-USDT','1h')
++            rsi.assert_not_called()
++    def test_excluded_never_dispatches(self):
++        with patch.object(s,'send_telegram_alert') as send:
++            for symbol,tf in [('RATS-USDT','1h'),('BTC-USDT','1d')]:
++                state={'zones':{}}
++                self.assertEqual(s.process_scan_result(state,dict(symbol=symbol,timeframe=tf,rsi=0),{}),'excluded_by_policy')
++                self.assertEqual(state,{'zones':{}})
++            send.assert_not_called()
+
+--- old/tests/test_rsi.py
++++ new/tests/test_rsi.py
+@@ -41,13 +41,13 @@
+     def test_seed(self):
+         self.assertAlmostEqual(calculate_rsi([10,12,11,13,12,14,13]), 100*6/9,delta=1e-12)
+     def test_exact_seed_thresholds(self):
+-        for tf, threshold, up, down, expected in [('1h',5,1,19,'long'),('1h',98,49,1,'short'),('1d',8,2,23,'long'),('1d',96,24,1,'short')]:
++        for tf, threshold, up, down, expected in [('1h',5,1,19,'long'),('1h',98,49,1,'short')]:
+             closes=[100,100+up,100+up-down]+[100+up-down]*4
+             value=calculate_rsi(closes)
+             self.assertEqual(value,threshold)
+             self.assertEqual(s.get_signal(tf,value)[0],expected)
+     def test_no_display_rounding_in_signal(self):
+-        for tf, low, high in [('1h',5,98),('1d',8,96)]:
++        for tf, low, high in [('1h',5,98)]:
+             self.assertEqual(s.get_signal(tf,low+0.001)[0],None)
+             self.assertEqual(s.get_signal(tf,high-0.001)[0],None)
+             self.assertEqual(s.get_signal(tf,low-0.001)[0],'long')
+@@ -75,11 +75,11 @@
+     def test_live_and_closed_same_snapshot_math(self):
+         closes=random_closes(4,100)
+         candles=[{'close':float(v),'close_decimal':v,'time':i,'status':'Closed'} for i,v in enumerate(closes)]
+-        for status in ('Live','Closed','Unknown'):
++        for status in ('Live','Closed'):
+             candles[-1]['status']=status
+             with patch.object(s,'get_klines',return_value=candles):
+                 rows=s.scan_one_symbol('X-USDT')
+-            self.assertEqual(len(rows),2)
++            self.assertEqual(len(rows),1)
+             for row in rows:
+                 self.assertEqual(row['candle_status'],status)
+                 self.assertEqual(row['rsi'],reference(closes))
+@@ -88,8 +88,7 @@
+         candles=[{'close':i+1,'time':i,'status':'Live'} for i in range(7)]
+         with patch.object(s,'get_klines',return_value=candles):
+             rows=s.scan_one_symbol('X-USDT')
+-        self.assertEqual(len(rows),2)
+-        self.assertTrue(all(r['rsi']==100 and r['rsi_history_status']=='short_history' for r in rows))
++        self.assertEqual(rows,[])
+     def test_live_last_price_changes_rsi(self):
+         closes=random_closes(4,100)
+         up=closes[:-1]+['200'];down=closes[:-1]+['1']
+
+--- old/tests/test_scan_engine.py
++++ new/tests/test_scan_engine.py
+@@ -157,16 +157,16 @@
+         self.assertEqual(next_cycle_delay(1,1,0,-1),0)
+ 
+     def test_integration_recovered_pair_alerted_once_and_missing_state_preserved(self):
+-        state={'zones':{'B|1d':'long'}}; calls=Counter()
++        state={'zones':{'B|1h':'long'}}; calls=Counter()
+         def scan(symbol,tf):
+             calls[(symbol,tf)]+=1
+             if (symbol,tf)==('A','1h') and calls[(symbol,tf)]==1: raise MarketDataError('gap')
+-            if (symbol,tf)==('B','1d'): raise MarketDataError('gap')
++            if (symbol,tf)==('B','1h'): raise MarketDataError('gap')
+             return item(symbol,tf,4 if (symbol,tf)==('A','1h') else 50)
+         with patch.object(s,'get_active_usdt_contracts',return_value=['A','B']),patch.object(s,'get_24h_ticker_map',return_value={}),patch.object(s,'scan_one_timeframe',side_effect=scan),patch.object(s,'get_latest_price',return_value=10),patch.object(s,'send_telegram_alert',side_effect=acknowledge_mock) as send,patch.object(s,'save_state'):
+             r=s.scan_cycle(state)
+-        self.assertEqual(r.coverage,75); self.assertEqual(r.recovered,1)
+-        self.assertEqual(send.call_count,1); self.assertEqual(state['zones'],{'B|1d':'long','A|1h':'long'})
++        self.assertEqual(r.coverage,50); self.assertEqual(r.recovered,1)
++        self.assertEqual(send.call_count,1); self.assertEqual(state['zones'],{'B|1h':'long','A|1h':'long'})
+ 
+     def test_real_client_classifies_retry_exhaustion_and_denial(self):
+         clock=transport_tests.FakeTime()
+
+--- old/tests/test_system_p15.py
++++ new/tests/test_system_p15.py
+@@ -54,7 +54,7 @@
+             pair=(params['symbol'],params['interval']); self.counts[pair]+=1
+             mode=self.mode.get(pair,'flat')
+             data=candles(pair[1],mode)
+-            if mode=='gap': del data[50]
++            if mode=='gap': data[50]['time'] += 1
+         return Mock(status_code=200,headers={},json=Mock(return_value={'code':0,'data':data}))
+ 
+     def telegram(self,url,payload,timeout):
+@@ -69,10 +69,10 @@
+         return Mock(status_code=200,json=Mock(return_value={'ok':True,'result':result}))
+ 
+     def test_end_to_end_real_validation_rsi_delivery_restore_rearm(self):
+-        self.mode[('A-USDT','1h')]='long'; self.mode[('B-USDT','1d')]='short'
++        self.mode[('A-USDT','1h')]='long'; self.mode[('B-USDT','1h')]='short'
+         r=s.scan_cycle(s.load_state()); self.assertEqual(r.coverage,100); self.assertEqual(r.dispatch_counts['sent'],2)
+         self.assertEqual(len(self.sent),4); self.assertEqual(len(self.edits),4)
+-        self.assertTrue(any('LONG 🟢0.00' in x['text'] for x in self.sent)); self.assertTrue(any('SHORT 🔴100.00' in x['text'] for x in self.sent))
++        self.assertTrue(any('LONG 🟢' in x['text'] for x in self.sent)); self.assertTrue(any('SHORT 🔴' in x['text'] for x in self.sent))
+         r=s.scan_cycle(s.load_state()); self.assertEqual(r.dispatch_counts['duplicate_suppressed'],2); self.assertEqual(len(self.sent),4)
+         self.mode.clear(); s.scan_cycle(s.load_state()); self.assertFalse(s.load_state()['zones'])
+         self.mode[('A-USDT','1h')]='long'; s.scan_cycle(s.load_state()); self.assertEqual(len(self.sent),6)
+@@ -95,7 +95,7 @@
+     def test_bad_market_data_not_rearmed_and_retry_only_bad_pair(self):
+         self.mode[('A-USDT','1h')]='long';s.scan_cycle(s.load_state()); self.counts.clear()
+         self.mode[('A-USDT','1h')]='gap';r=s.scan_cycle(s.load_state())
+-        self.assertEqual(r.coverage,75);self.assertEqual(self.counts[('A-USDT','1h')],2)
++        self.assertEqual(r.coverage,50);self.assertEqual(self.counts[('A-USDT','1h')],2)
+         self.assertEqual(s.load_state()['zones']['A-USDT|1h'],'long');self.assertEqual(len(self.sent),2)
+         self.assertEqual(r.next_priority,(('A-USDT','1h'),))
+ 
+@@ -126,15 +126,15 @@
+         def scan(sym,tf):
+             if (sym,tf)==('A-USDT','1h'): return row(sym,tf,4)
+             self.assertTrue(first.wait(3))
+-            if (sym,tf)==('B-USDT','1d'): last.set()
++            if (sym,tf)==('B-USDT','1h'): last.set()
+             return row(sym,tf,4)
+         def dispatch(*args):
+             first.set();self.assertTrue(last.wait(3));s._session_stop_event.set();return 'sent'
+         with patch.object(s,'MAX_WORKERS',1),patch.object(s,'scan_one_timeframe',side_effect=scan),patch.object(s,'process_scan_result',side_effect=dispatch) as worker:
+             r=s.scan_cycle(s.load_state())
+-        self.assertEqual(worker.call_count,1);self.assertEqual(r.dispatch_counts['shutdown_deferred'],3)
+-        self.assertEqual(len(r.next_priority),3); self.assertEqual(len(s.load_state()['scan_priority']),3)
+-        self.assertEqual(s._metrics.snapshot({},1)['counts']['dispatch_deferred_pairs'],3)
++        self.assertEqual(worker.call_count,1);self.assertEqual(r.dispatch_counts['shutdown_deferred'],1)
++        self.assertEqual(len(r.next_priority),1); self.assertEqual(len(s.load_state()['scan_priority']),1)
++        self.assertEqual(s._metrics.snapshot({},1)['counts']['dispatch_deferred_pairs'],1)
+ 
+     def test_concurrent_manual_and_signal_delivery(self):
+         self.mode[('A-USDT','1h')]='long'
+@@ -157,7 +157,7 @@
+         with patch.object(s,'MAX_WORKERS',1),patch.object(s,'get_session',return_value=Mock(get=outage)):
+             r=s.scan_cycle(s.load_state())
+         self.assertEqual(r.stop_reason,'systemic_failures');self.assertEqual(len(r.attempts),4)
+-        self.assertEqual(len(r.unattempted),16);self.assertEqual(r.coverage,0)
++        self.assertEqual(len(r.unattempted),6);self.assertEqual(r.coverage,0)
+         state=s.load_state();priority=tuple(map(tuple,state['scan_priority']))
+         self.assertEqual(priority,r.next_priority);self.assertFalse(self.sent)
+         with patch.object(s,'MAX_WORKERS',1):
+@@ -169,14 +169,14 @@
+         started=threading.Event();last=threading.Event()
+         def scan(sym,tf):
+             if (sym,tf)!=('TEST000-USDT','1h'): self.assertTrue(started.wait(3))
+-            if (sym,tf)==('TEST099-USDT','1d'): last.set()
++            if (sym,tf)==('TEST099-USDT','1h'): last.set()
+             return row(sym,tf,4)
+         def dispatch(*args):
+             started.set();self.assertTrue(last.wait(5));s._session_stop_event.set();return 'sent'
+         with patch.object(s,'MAX_WORKERS',1),patch.object(s,'scan_one_timeframe',side_effect=scan),patch.object(s,'process_scan_result',side_effect=dispatch) as worker:
+             r=s.scan_cycle(s.load_state())
+-        self.assertEqual(worker.call_count,1);self.assertEqual(r.dispatch_counts['shutdown_deferred'],199)
+-        self.assertEqual(len(r.next_priority),199);self.assertEqual(len(s.load_state()['scan_priority']),199)
++        self.assertEqual(worker.call_count,1);self.assertEqual(r.dispatch_counts['shutdown_deferred'],99)
++        self.assertEqual(len(r.next_priority),99);self.assertEqual(len(s.load_state()['scan_priority']),99)
+ 
+     def test_repeated_cycles_no_duplicate_alerts(self):
+         self.mode[('A-USDT','1h')]='long'
+@@ -184,11 +184,11 @@
+             r=s.scan_cycle(s.load_state());self.assertEqual(r.coverage,100)
+         self.assertEqual(len(self.sent),2);self.assertEqual(s._metrics.snapshot({},1)['counts']['dispatch_duplicate_suppressed'],11)
+ 
+-    def test_stress_1200_contracts_2400_pairs(self):
++    def test_stress_1200_contracts_1200_pairs(self):
+         self.symbols=[f'TEST{i:04d}-USDT' for i in range(1200)]
+         r=s.scan_cycle(s.load_state())
+-        self.assertEqual(len(r.expected),2400);self.assertEqual(r.coverage,100)
+-        self.assertEqual(r.dispatch_counts,{'neutral':2400});self.assertEqual(sum(self.counts.values()),2400)
+-        self.assertFalse(self.sent);self.assertEqual(self.client.snapshot()['attempts'],2402)
++        self.assertEqual(len(r.expected),1200);self.assertEqual(r.coverage,100)
++        self.assertEqual(r.dispatch_counts,{'neutral':1200});self.assertEqual(sum(self.counts.values()),1200)
++        self.assertFalse(self.sent);self.assertEqual(self.client.snapshot()['attempts'],1202)
+ 
+ if __name__=='__main__': unittest.main()
+
+--- old/tools/p16_probe.py
++++ new/tools/p16_probe.py
+@@ -22,7 +22,7 @@
+     requested = time.time_ns() // 1_000_000
+     raw = bingx_get('/openApi/swap/v3/quote/klines', {'symbol': symbol, 'interval': tf, 'limit': KLINE_LIMIT})
+     observed = time.time_ns() // 1_000_000
+-    candles = validate_klines(raw, tf, min_count=RSI_LENGTH+1, limit=KLINE_LIMIT,
++    candles = validate_klines(raw, tf, min_count=KLINE_LIMIT, limit=KLINE_LIMIT,
+                              requested_ms=requested, observed_ms=observed)
+     latest_candle = candles[-1]
+     return {'symbol': symbol, 'timeframe': tf, 'rsi': calculate_rsi([c['close_decimal'] for c in candles]),
+@@ -52,7 +52,7 @@
+         except Exception as exc:
+             report['errors'].append('Ticker: ' + type(exc).__name__)
+         for symbol in chosen:
+-            for tf in ('1h', '1d'):
++            for tf in ('1h',):
+                 t = time.monotonic()
+                 try:
+                     row = scan(symbol, tf)
+@@ -63,7 +63,7 @@
+         report['errors'].append('Contracts: ' + type(exc).__name__)
+     report['seconds'] = round(time.monotonic()-start,3)
+     report['api'] = _bingx_client.snapshot()
+-    report['sample_pass'] = len(report['pairs']) == 6 and not report['errors']
++    report['sample_pass'] = len(report['pairs']) == 3 and not report['errors']
+     output.write_text(json.dumps(report, indent=2, allow_nan=False)+'\n')
+     print(json.dumps({**report, 'pairs': [{k:v for k,v in r.items() if k != 'raw_candles'} for r in report['pairs']]}, indent=2, allow_nan=False))
+     return report['sample_pass']
+
+--- old/tools/p171_scope_probe.py
++++ new/tools/p171_scope_probe.py
+@@ -9,7 +9,7 @@
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ from tools import p17_market_probe as p17
+-from market_data import MarketDataError, active_contracts, integer, symbol_text
++from market_data import MarketDataError, eligible_contracts, integer, symbol_text
+ from scan_engine import scan_pairs
+ 
+ scanner = p17.scanner
+@@ -130,7 +130,7 @@
+     scanner._session_deadline = deadline
+     try:
+         rows = (contracts or (lambda:scanner.bingx_get(CONTRACTS)))()
+-        symbols = active_contracts(rows)
++        symbols = eligible_contracts(rows)
+         pairs = {(s,f):{'symbol':s,'timeframe':f,'outcome':'classification_unavailable'} for s in symbols for f in FRAMES}
+         result.update(contracts=len(symbols), expected_pairs=len(pairs), pairs=list(pairs.values()))
+         result['non_active_or_undocumented_usdt'] = sorted({(symbol_text(r['symbol']),integer(r['status'],'status')) for r in rows if r['currency'].upper()=='USDT' and integer(r['status'],'status')!=1})
+@@ -158,9 +158,9 @@
+             sc = entry['scope_class']
+             entry['outcome'] = ('classification_pending' if sc=='unresolved' else 'excluded_by_scope' if sc not in IN_SCOPE else
+                                 deferred[s] if s in deferred else 'not_attempted' if s in chosen else 'not_selected')
+-        result.update(scope_expected_pairs=len(eligible)*2, selected_pairs=len(chosen)*2,
+-                      unresolved_pairs=2*sum(r['scope_class']=='unresolved' for r in mapping.values()),
+-                      metal_expected_pairs=len(metals)*2, metal_deferred=deferred,
++        result.update(scope_expected_pairs=len(eligible)*len(FRAMES), selected_pairs=len(chosen)*len(FRAMES),
++                      unresolved_pairs=len(FRAMES)*sum(r['scope_class']=='unresolved' for r in mapping.values()),
++                      metal_expected_pairs=len(metals)*len(FRAMES), metal_deferred=deferred,
+                       crypto_classification_note='Provisional: schedule absence is not positive crypto identification.')
+         if chosen:
+             try:
+
+--- old/tools/p17_market_probe.py
++++ new/tools/p17_market_probe.py
+@@ -14,7 +14,7 @@
+ SCHEDULE = '/openApi/swap/v1/quote/tradingSchedule'
+ TYPES = {'nonCryptoForex', 'nonCryptoCommodity', 'nonCryptoStock', 'nonCryptoStockIndex'}
+ STATUSES = {'open', 'close', 'pause'}
+-FRAMES = ('1h', '1d')
++FRAMES = ('1h',)
+ PREFIXES = ('NCS', 'NCF', 'NCC')  # suspicion only, never confirmed asset classification
+ 
+ 
+
+--- old/tools/p18_speed_probe.py
++++ new/tools/p18_speed_probe.py
+@@ -10,7 +10,7 @@
+ 
+ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+ from bingx_client import BingXClient, BingXRequestError
+-from market_data import MarketDataError, active_contracts, integer, symbol_text, number, MIN_EPOCH_MS
++from market_data import MarketDataError, eligible_contracts, integer, symbol_text, number, MIN_EPOCH_MS
+ from tools import p171_scope_probe as p
+ 
+ 
+@@ -141,15 +141,15 @@
+     pairs = {}; eligible=[]; selected=[]; calendars={}
+     try:
+         rows = get(p.CONTRACTS)
+-        symbols = active_contracts(rows)
++        symbols = eligible_contracts(rows)
+         pairs = {(s,f):{'symbol':s,'timeframe':f,'outcome':'classification_unavailable'} for s in symbols for f in p.FRAMES}
+         r.update(contracts=len(symbols), expected_pairs=len(pairs), status_evidence=status_evidence(rows))
+         schedule = get(p.p17.SCHEDULE)
+         mapping = p.classify_scope(symbols,schedule)
+         r['classification_counts'] = dict(Counter(x['scope_class'] for x in mapping.values()))
+-        r['unresolved_pairs'] = 2*sum(x['scope_class']=='unresolved' for x in mapping.values())
++        r['unresolved_pairs'] = len(p.FRAMES)*sum(x['scope_class']=='unresolved' for x in mapping.values())
+         eligible = [s for s in symbols if mapping[s]['scope_class'] in p.IN_SCOPE]
+-        r['scope_expected_pairs']=2*len(eligible)
++        r['scope_expected_pairs']=len(p.FRAMES)*len(eligible)
+         r['metal_registry_missing_from_active']=sorted(s+'-USDT' for s in p.METALS if s+'-USDT' not in symbols)
+         metals = [s for s in eligible if mapping[s]['scope_class']!='crypto_candidate']
+         crypto = [s for s in eligible if s not in metals]
+@@ -166,7 +166,7 @@
+             if state!='ready': deferred[s]=state
+         chosen_crypto = list(dict.fromkeys([s for s in ('BTC-USDT','ETH-USDT','SOL-USDT') if s in crypto]+crypto))
+         selected = [s for s in metals if s not in deferred]+(chosen_crypto if mode=='full' else chosen_crypto[:10])
+-        r['selected_pairs']=len(selected)*2
++        r['selected_pairs']=len(selected)*len(p.FRAMES)
+         for s in eligible:
+             for f in p.FRAMES:
+                 pairs[s,f]['outcome']=deferred.get(s,'not_attempted' if s in selected else 'not_selected')
