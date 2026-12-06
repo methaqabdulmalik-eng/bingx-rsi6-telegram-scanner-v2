@@ -35,6 +35,11 @@ def validated(data):
     if any(not isinstance(k, str) or not k or v not in ('long', 'short') for k, v in data['zones'].items()):
         raise StateRecoveryError('Invalid zone entry')
     result = copy.deepcopy(data)
+    if 'signal_outbox' in result:
+        from signal_outbox import validate_outbox
+        if 'manual' in result:
+            raise StateRecoveryError('Signal outbox cannot belong to manual state')
+        validate_outbox(result['signal_outbox'])
     if 'deliveries' in result:
         normalize_records(result['deliveries'])
     if 'scan_priority' in result:

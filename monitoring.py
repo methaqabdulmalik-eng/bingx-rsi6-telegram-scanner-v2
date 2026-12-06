@@ -21,6 +21,10 @@ class SessionMetrics:
         with self.lock:
             self.counts[key] += count
 
+    def observe_outbox_depth(self, depth):
+        with self.lock:
+            self.counts["outbox_pending_last"] = depth
+
     def acknowledgement(self, destination, seconds):
         with self.lock:
             self.counts['alert_ack_' + destination] += 1
@@ -88,6 +92,8 @@ def private_summary(report):
             f"1D validated / expected: {n('1d_validated')}/{n('1d_expected')}\n"
             f"Missing / unattempted: {n('missing_pairs')} / {n('unattempted_pairs')}\n"
             f"Dispatch deferred / errors: {n('dispatch_deferred_pairs')} / {n('dispatch_worker_error')}\n"
+            f"Durable observations accepted / replay scheduled / completed: {n('outbox_accepted')} / {n('outbox_replay_scheduled')} / {n('outbox_completed')}\n"
+            f"Outbox pending at last cycle / errors: {n('outbox_pending_last')} / {n('outbox_failures')}\n"
             f"RSI matches: {n('signal_matches')}\n"
             f"New alert episodes / completed: {n('new_alert_episodes')} / {n('dispatch_sent')}\n"
             f"Alert acknowledgements private / VIP: {n('alert_ack_private')} / {n('alert_ack_VIP')}\n"

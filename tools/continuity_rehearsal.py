@@ -13,6 +13,7 @@ from delivery_state import new_record, restore_fields
 from session_state import initialize, restore, seal
 from state_store import SessionCheckpoint
 from manual_publisher import ManualPublisher
+from signal_outbox import DurableOutbox, restore_observation
 
 KEY = bytes(range(32))  # PUBLIC TEST KEY. NEVER USE FOR PRODUCTION.
 REPO = 'fixture/scanner'
@@ -73,6 +74,11 @@ def produce(path):
         record['destinations']['123'] = {'status':'acknowledged','message_id':11}
         record['destinations']['-100456'] = {'status':'in_flight'}
         state['deliveries'] = {'PENDING-USDT|1h':record}; alert.save(state)
+        outbox = DurableOutbox(alert, alert.load())
+        outbox.enqueue(dict(symbol='QUEUED-USDT', timeframe='1h', rsi=4,
+                            signal_price='12.3456789', detected_at='2026-01-01T00:00:00+00:00',
+                            detected_monotonic=100, candle_time=0, candle_status='Live',
+                            volume_text='500 USDT'))
         manual = SessionCheckpoint(root/'manual_state.json'); state = manual.load()
         state['manual']['records']['9'] = {'message_id':9,'status':'acknowledged','album':None,
                                          'ready_at':0,'attempts':1,'destination_id':99}
@@ -95,7 +101,16 @@ def consume(path):
                           restore_fn=restore, initialize_fn=initialize)
         if lineage['previous'] != 102: raise ValueError('Invalid rehearsal lineage')
         begin_scanner(root, KEY, THIRD)
-        alert = SessionCheckpoint(root/'alert_state.json').load()
+        checkpoint = SessionCheckpoint(root/'alert_state.json')
+        alert = checkpoint.load()
+        outbox = DurableOutbox(checkpoint, alert)
+        pending = outbox.pending()
+        if len(pending) != 1 or pending[0]['id'] != 1:
+            raise ValueError('Durable queue lost during transfer')
+        snapshot = restore_observation(pending[0])
+        if (snapshot['symbol'] != 'QUEUED-USDT' or snapshot['rsi'] != 4
+                or snapshot['signal_price'] != '12.3456789' or snapshot['volume_text'] != '500 USDT'):
+            raise ValueError('Durable snapshot changed during transfer')
         record = alert['deliveries']['PENDING-USDT|1h']
         if (alert['zones'] != {'FIXTURE-USDT|1h':'long'}
                 or record['destinations']['123']['status'] != 'acknowledged'
@@ -109,7 +124,7 @@ def consume(path):
             raise ValueError('Manual receipt history lost')
         mark_scanner_complete(root, KEY, THIRD)
         finish(root, api, KEY, THIRD, seal_fn=seal)
-        print('Verified synthetic cross-runner state, receipts, uncertainty and lineage; no external delivery')
+        print('Verified synthetic cross-runner state, receipts, uncertainty, durable queue and lineage; no external delivery')
 
 
 if __name__ == '__main__':

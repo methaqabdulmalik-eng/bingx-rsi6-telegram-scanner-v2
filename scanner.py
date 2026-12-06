@@ -20,6 +20,7 @@ from market_data import MarketDataError, eligible_contracts, validate_klines, nu
 from rsi_engine import calculate_rsi as wilder_rsi
 from message_formatter import build_message, volume_text as format_volume_snapshot
 from delivery_state import new_record, restore_fields
+from signal_outbox import DurableOutbox, OutboxError, restore_observation, KEY as OUTBOX_KEY
 from state_store import load_checkpoint, save_checkpoint, SessionCheckpoint, session_lock, StateRecoveryError
 from manual_publisher import ManualPublisher
 from receiver_supervisor import ReceiverSupervisor, ReceiverOutcome, ReceiverFailure
@@ -100,6 +101,7 @@ _telegram_update_offset = None
 _metrics = SessionMetrics()
 _contract_launch_snapshot = ({}, 0)
 _alert_checkpoint = None
+_signal_outbox = None
 _session_publisher = None
 _receiver_start_lock = threading.Lock()
 _active_receiver = None
@@ -148,7 +150,10 @@ def save_state(state):
         save_checkpoint(STATE_FILE, state)
         return
     try:
-        _alert_checkpoint.save(state)
+        if _signal_outbox is not None:
+            _signal_outbox.save_delivery_state(state)
+        else:
+            _alert_checkpoint.save(state)
     except Exception:
         logging.error("State checkpoint write or verification failed; stopping session for explicit recovery")
         request_session_stop()
@@ -707,8 +712,29 @@ def start_telegram_receiver():
 # BINGX SCAN CYCLE
 # ============================================================
 
+def observation_volume(symbol, ticker_map, ticker_requested_mono):
+    ticker = ticker_map.get(symbol, {})
+    quote_volume = ticker.get("quoteVolume_decimal", ticker.get("quoteVolume"))
+    local_age = None if ticker_requested_mono is None else time.monotonic() - ticker_requested_mono
+    close_ms = ticker.get("quoteVolume_close_ms")
+    source_age = None if close_ms is None else (time.time_ns() // 1_000_000 - close_ms) / 1000
+    age = max(local_age, source_age) if local_age is not None and source_age is not None and local_age >= 0 and source_age >= 0 else None
+    return format_volume_snapshot(quote_volume, age)
+
+
+def durable_snapshot(item, ticker_map, ticker_requested_mono):
+    price = number(item.get("signal_price"), "signal snapshot price")
+    return dict(symbol=item["symbol"], timeframe=item["timeframe"], rsi=item["rsi"],
+                detected_at=item["detected_at"].isoformat(), detected_monotonic=item["detected_monotonic"],
+                signal_price=str(item.get("signal_price_decimal", price)), candle_time=item["candle_time"],
+                candle_status=item.get("candle_status", "Unknown"),
+                volume_text=observation_volume(item["symbol"], ticker_map, ticker_requested_mono))
+
+
 def process_scan_result(state, item, ticker_map, ticker_requested_mono=None):
     """Single-writer active-zone deduplication, with independent destination receipts."""
+    if OUTBOX_KEY in state:
+        raise OutboxError("Durable queue must be managed by the session coordinator")
     symbol, timeframe = item["symbol"], item["timeframe"]
     if timeframe not in TIMEFRAMES or symbol.upper() == "RATS-USDT":
         return "excluded_by_policy"
@@ -742,15 +768,10 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None):
         try:
             price = number(item.get("signal_price"), "signal snapshot price")
             price = item.get("signal_price_decimal", price)
-            ticker = ticker_map.get(symbol, {})
-            quote_volume = ticker.get("quoteVolume_decimal", ticker.get("quoteVolume"))
-            local_age = None if ticker_requested_mono is None else time.monotonic() - ticker_requested_mono
-            close_ms = ticker.get("quoteVolume_close_ms")
-            source_age = None if close_ms is None else (time.time_ns() // 1_000_000 - close_ms) / 1000
-            age = max(local_age, source_age) if local_age is not None and source_age is not None and local_age >= 0 and source_age >= 0 else None
             fields = dict(symbol=symbol, timeframe=timeframe, signal_label=signal_label,
                           direction=direction.upper(), price=price, detected_at=item["detected_at"],
-                          volume_text=format_volume_snapshot(quote_volume, age), candle_time=item["candle_time"],
+                          volume_text=(item["volume_text"] if "volume_text" in item else
+                                       observation_volume(symbol, ticker_map, ticker_requested_mono)), candle_time=item["candle_time"],
                           rsi=item["rsi"], candle_status=item.get("candle_status", "Unknown"),
                           detected_monotonic=item["detected_monotonic"])
             destinations = list(dict.fromkeys([str(TELEGRAM_CHAT_ID), str(TELEGRAM_CHANNEL_ID)]))
@@ -826,45 +847,95 @@ def scan_cycle(state, *, priority=(), deadline=None):
     if session_stopping():
         raise RuntimeError("Session stopping")
 
-    logging.info(
-        "Loading active BingX USDT perpetual contracts..."
-    )
-
-    symbols = get_active_usdt_contracts()
-
-    logging.info(
-        "Found %s active USDT contracts",
-        len(symbols),
-    )
-
-    logging.info(
-        "Loading 24h ticker information..."
-    )
-
-    ticker_requested_mono = time.monotonic()
-    try:
-        ticker_map = get_24h_ticker_map()
-    except Exception as exc:
-        _metrics.add("ticker_errors")
-        logging.warning("Ticker snapshot unavailable: %s; using N/A", type(exc).__name__)
-        ticker_map = {}
-
-    # A single dispatch worker owns the zone state throughout this cycle.
-    # One queued item per validated pair; no Telegram or price HTTP calls in
-    # the scheduler callback. Drain before the next cycle to retain zone ordering.
+    # Direct legacy helpers without a session guard retain their test/tool path.
+    # Production main always installs the durable coordinator under its lock.
+    outbox = _signal_outbox
+    if outbox is None and OUTBOX_KEY in state:
+        raise OutboxError("Durable outbox requires the verified session coordinator")
     futures = []
-    def dispatch(snapshot):
+    def dispatch(snapshot, entry_id=None):
         if session_stopping() or (deadline is not None and time.monotonic() >= deadline):
             return "shutdown_deferred"
-        return process_scan_result(state, snapshot, ticker_map, ticker_requested_mono)
+        try:
+            if outbox is not None and outbox.failed:
+                raise OutboxError("Outbox failed; no further dispatch")
+            result = process_scan_result(state, snapshot, {}, None) if entry_id is not None else process_scan_result(state, snapshot, ticker_map, ticker_requested_mono)
+            if entry_id is not None:
+                if outbox.failed:
+                    raise OutboxError("Outbox commit failed")
+                incomplete = ("partial_delivery", "send_failed", "delivery_uncertain", "retry_deferred")
+                if result not in ("sent", "neutral", "rearmed", "duplicate_suppressed", *incomplete):
+                    raise OutboxError("Unexpected durable dispatch outcome")
+                if result in incomplete:
+                    state_key = f'{snapshot["symbol"]}|{snapshot["timeframe"]}'
+                    if state_key not in state.get("deliveries", {}):
+                        # A failed snapshot construction must not silently consume an
+                        # accepted observation without an accountable delivery record.
+                        raise OutboxError("Incomplete dispatch lacks delivery state")
+                    if session_stopping():
+                        save_state(state)  # preserve current receipts but leave FIFO head for replay
+                        return "shutdown_deferred"
+                outbox.complete(entry_id, state)
+                _metrics.add("outbox_completed")
+            return result
+        except Exception:
+            if outbox is not None:
+                _metrics.add("outbox_failures")
+                request_session_stop()
+            raise
 
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="alert-dispatch") as delivery:
+        def submit_entry(entry):
+            snapshot = restore_observation(entry)
+            pair = (snapshot["symbol"], snapshot["timeframe"])
+            futures.append((pair, delivery.submit(dispatch, snapshot, entry["id"])))
+
+        if outbox is not None:
+            # Replay in FIFO order even if the market endpoint is unavailable.
+            pending = outbox.pending()
+            _metrics.add("outbox_replay_scheduled", len(pending))
+            for entry in pending:
+                submit_entry(entry)
+
+        logging.info(
+            "Loading active BingX USDT perpetual contracts..."
+        )
+
+        symbols = get_active_usdt_contracts()
+
+        logging.info(
+            "Found %s active USDT contracts",
+            len(symbols),
+        )
+
+        logging.info(
+            "Loading 24h ticker information..."
+        )
+
+        ticker_requested_mono = time.monotonic()
+        try:
+            ticker_map = get_24h_ticker_map()
+        except Exception as exc:
+            _metrics.add("ticker_errors")
+            logging.warning("Ticker snapshot unavailable: %s; using N/A", type(exc).__name__)
+            ticker_map = {}
+
         def enqueue(item):
             snapshot = dict(item)
             snapshot.setdefault("detected_at", datetime.now(LOCAL_TZ))
             snapshot.setdefault("detected_monotonic", time.monotonic())
             pair = (snapshot["symbol"], snapshot["timeframe"])
-            futures.append((pair, delivery.submit(dispatch, snapshot)))
+            if outbox is None:
+                futures.append((pair, delivery.submit(dispatch, snapshot)))
+            elif snapshot["timeframe"] in TIMEFRAMES and snapshot["symbol"].upper() != "RATS-USDT":
+                try:
+                    entry = outbox.enqueue(durable_snapshot(snapshot, ticker_map, ticker_requested_mono))
+                    _metrics.add("outbox_accepted")
+                    submit_entry(entry)
+                except Exception:
+                    _metrics.add("outbox_failures")
+                    request_session_stop()
+                    raise
 
         report = scan_pairs(
             symbols, TIMEFRAMES, scan_one_timeframe, priority=priority,
@@ -897,9 +968,13 @@ def scan_cycle(state, *, priority=(), deadline=None):
                 counts["worker_error"] += 1
                 logging.error("P07 unexpected dispatch worker error: %s", type(exc).__name__)
         report.dispatch_counts = dict(counts)
+        if outbox is not None and counts["worker_error"]:
+            raise OutboxError("Durable dispatch worker failed; explicit recovery required")
     report.dispatch_deferred = tuple(deferred)
     state["scan_priority"] = [list(pair) for pair in report.next_priority]
     save_state(state)
+    if outbox is not None:
+        _metrics.observe_outbox_depth(len(outbox.pending()))
     logging.info("P07 dispatch outcomes: %s", report.dispatch_counts)
 
     logging.info("P05 cumulative API metrics: %s", _bingx_client.snapshot())
@@ -920,7 +995,7 @@ def session_stopping():
 
 
 def main():
-    global _alert_checkpoint, _session_publisher
+    global _alert_checkpoint, _session_publisher, _signal_outbox
 
     try:
         run_minutes = int(os.getenv("RUN_MINUTES", "345"))
@@ -951,10 +1026,12 @@ def main():
             state = load_state()
             if "manual" in state:
                 raise StateRecoveryError("Unexpected manual data in alert checkpoint")
+            _signal_outbox = DurableOutbox(_alert_checkpoint, state)
             _run_session(run_minutes, pause_seconds, state, manual_checkpoint)
             if cloud_context is not None:
                 mark_scanner_complete(STATE_FILE.parent, cloud_key, cloud_context)
         finally:
+            _signal_outbox = None
             _alert_checkpoint = None
             _session_publisher = None
 
@@ -989,6 +1066,7 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
     receiver_thread = start_telegram_receiver()
 
     cycle_number = 0
+    outbox_failure = None
     priority = tuple(tuple(pair) for pair in state.get("scan_priority", []))
     outage_streak = 0
 
@@ -1018,6 +1096,8 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
                 outage_streak += 1
                 _metrics.add("cycle_errors")
                 logging.error("Scan cycle %s failed; scanner will retry. type=%s", cycle_number, type(exc).__name__)
+                if _signal_outbox is not None and _session_stop_event.is_set():
+                    outbox_failure = exc
 
             elapsed = (
                 time.monotonic() - cycle_started
@@ -1053,6 +1133,8 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint):
         if manual_repair:
             raise StateRecoveryError("Manual primary requires recovery; refusing clean handoff")
         save_state(state)
+        if outbox_failure is not None:
+            raise OutboxError("Durable dispatch stopped; explicit recovery required") from outbox_failure
         if isinstance(receiver_thread, ReceiverSupervisor) and receiver_thread.failure is not None:
             # Preserve local state for operator recovery, but fail the workflow:
             # a stopped receiver is not a clean handoff or successful session.
