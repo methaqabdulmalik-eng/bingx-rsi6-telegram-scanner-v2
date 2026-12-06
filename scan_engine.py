@@ -41,7 +41,11 @@ class ScanReport:
     @property
     def next_priority(self):
         # Previously unserved pairs go before failed pairs; healthy pairs follow.
-        return tuple(dict.fromkeys(self.dispatch_deferred + self.unattempted + tuple(p for p in self.missing if p in self.attempts)))
+        # Under pressure, accepted observations already have durable evidence.
+        # Never repeatedly put them ahead of pairs not yet scanned.
+        first = (self.unattempted + self.dispatch_deferred if self.stop_reason == 'dispatch_backpressure'
+                 else self.dispatch_deferred + self.unattempted)
+        return tuple(dict.fromkeys(first + tuple(p for p in self.missing if p in self.attempts)))
 
     @property
     def coverage(self):

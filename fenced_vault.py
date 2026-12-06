@@ -264,6 +264,8 @@ class FencedVault:
         with self._tx() as db:
             old,head = self._read(db)
             self._owner(head,lease)
+            if 'alert_capacity' in head['owner']:
+                raise VaultError('Legacy operation forbidden in protected capacity mode')
             if any(row.get('identity') for row in head['journal'].values()):
                 raise VaultError('Legacy transport forbidden after logical journal activation')
             if operation in head['journal'] or len(head['journal']) >= MAX_JOURNAL:
@@ -310,8 +312,30 @@ class FencedVault:
                 if remaining > 0:
                     from fenced_runtime import RetryDeferred
                     raise RetryDeferred((remaining+999)//1000)
-            elif len(head['journal']) >= MAX_JOURNAL:
-                raise VaultError('Full logical journal')
+            else:
+                capacity = self._alert_capacity(head)
+                if capacity is not None:
+                    if stream == 'alert':
+                        if capacity['held'] < 1:
+                            raise VaultError('New alert requires reserved journal capacity')
+                        # Consume protection in the SAME transaction as the new row.
+                        capacity['held'] -= 1
+                    else:
+                        # A manual copy also needs one future confirmation row.
+                        # Protect it from later alert admission in the same tx.
+                        holds = capacity['confirm_holds']
+                        free = MAX_JOURNAL-len(head['journal'])-capacity['held']-len(holds)
+                        if identity['kind']=='confirmation' and identity['parent'] in holds:
+                            holds.remove(identity['parent'])
+                        else:
+                            needed = 2 if identity['kind']=='manual' else 1
+                            if free < needed:
+                                from dispatch_control import JournalCapacityDeferred
+                                raise JournalCapacityDeferred()
+                            if identity['kind']=='manual':
+                                holds.append(operation)
+                if len(head['journal']) >= MAX_JOURNAL:
+                    raise VaultError('Full logical journal')
             reject_overlap(identity,{k:v for k,v in head['journal'].items() if k!=operation})
             # A legacy alert/confirmation may not have a recoverable identity.
             # Refuse strict traffic rather than guessing which episode it was.
@@ -372,6 +396,62 @@ class FencedVault:
             _,head=self._read(db)
             self._owner(head,lease)
             self._check_bot_cooldown(head)
+
+    def _alert_capacity(self, head):
+        capacity = head['owner'].get('alert_capacity')
+        if capacity is not None and (
+                not isinstance(capacity, dict) or set(capacity) != {'held','manual_floor','confirm_holds'}
+                or type(capacity['held']) is not int or not 0 <= capacity['held'] <= MAX_JOURNAL
+                or type(capacity['manual_floor']) is not int or not 0 <= capacity['manual_floor'] <= MAX_JOURNAL
+                or not isinstance(capacity['confirm_holds'],list)
+                or any(not isinstance(op,str) or op not in head['journal']
+                       or head['journal'][op]['epoch']!=head['epoch']
+                       or head['journal'][op].get('identity',{}).get('kind')!='manual'
+                       for op in capacity['confirm_holds'])
+                or len(set(capacity['confirm_holds']))!=len(capacity['confirm_holds'])
+                or len(head['journal']) + capacity['held'] + len(capacity['confirm_holds']) > MAX_JOURNAL):
+            raise VaultError('Invalid protected journal capacity')
+        return capacity
+
+    def reserve_alert_capacity(self, lease, slots, *, manual_floor):
+        """Owner-scoped aggregate protection, not a per-observation ticket.
+
+        Increase only; manual mutations cannot consume held slots. A new alert
+        row consumes one slot atomically; an existing retry consumes none.
+        Manual copies protect a separate confirmation slot until consumed.
+        No journal deletion. Unused protection ends only with reviewed ownership.
+        manual_floor is the headroom left unprotected when increasing the hold,
+        not a permanent manual quota. All callers remain trusted reference code.
+        """
+        if (type(slots) is not int or slots < 0 or type(manual_floor) is not int
+                or not 0 <= manual_floor <= MAX_JOURNAL):
+            raise VaultError('Invalid reservation request')
+        with self._tx() as db:
+            old,head = self._read(db)
+            self._owner(head,lease)
+            capacity = self._alert_capacity(head)
+            if capacity is not None and capacity['manual_floor'] != manual_floor:
+                raise VaultError('Protected capacity configuration cannot change in epoch')
+            if capacity is not None and capacity['held'] >= slots:
+                self._owner(head,lease)
+                return True
+            holds = [] if capacity is None else capacity['confirm_holds']
+            if len(head['journal']) + slots + manual_floor + len(holds) > MAX_JOURNAL:
+                return False
+            if capacity is None and any(row['epoch']==head['epoch'] for row in head['journal'].values()):
+                raise VaultError('Activate capacity protection before first epoch operation')
+            if any(not row.get('identity') for row in head['journal'].values()):
+                raise VaultError('Legacy evidence requires migration before capacity protection')
+            head['owner']['alert_capacity'] = dict(held=slots,manual_floor=manual_floor,confirm_holds=holds)
+            self._write(db,old,head,valid_until=head['owner']['expires_at'])
+            return True
+
+    def alert_capacity_status(self, lease):
+        with self._tx() as db:
+            _,head = self._read(db)
+            self._owner(head,lease)
+            capacity = self._alert_capacity(head)
+            return None if capacity is None else dict(held=capacity['held'],manual_floor=capacity['manual_floor'],confirmation_held=len(capacity['confirm_holds']))
 
     def journal_remaining(self, lease):
         """Advisory headroom, not a reservation against concurrent publishers."""
@@ -527,6 +607,22 @@ class FencedVault:
                 return dict(epoch=head['epoch'],owned=head['owner'] is not None,
                             anchors=head['anchors'],journal=head['journal'],
                             checkpoints={n:latest(root/n)[1] for n in NAMES[::2]})
+
+    def export_terminal_journal(self, expected):
+        """Quiescent pinned export only. Leaves every live journal row intact."""
+        from journal_archive import seal_terminal_journal
+        if not isinstance(expected,Receipt):
+            raise VaultError('Exact pinned archive head required')
+        with self._tx() as db:
+            actual,head=self._read(db)
+            if actual!=expected or head['owner'] is not None:
+                raise VaultError('Archive requires exact unowned head')
+            return seal_terminal_journal(self.scope,self.key,actual,head['journal'])
+
+    def verify_terminal_journal(self, expected, blob):
+        """Read evidence only; not an authorization or journal restoration."""
+        from journal_archive import open_terminal_journal
+        return open_terminal_journal(self.scope,self.key,expected,blob)
 
     def retire_unexposed(self, expected, *, termination_reviewed=False):
         """Explicit reference-only abandonment when this epoch has NO intents.

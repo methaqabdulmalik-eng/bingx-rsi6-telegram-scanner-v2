@@ -9,7 +9,7 @@ from pathlib import Path
 
 import requests
 from state_store import load_checkpoint, save_checkpoint
-from dispatch_control import BotCooldownDeferred
+from dispatch_control import BotCooldownDeferred, JournalCapacityDeferred
 
 STATUSES = {'pending', 'in_flight', 'acknowledged', 'failed', 'uncertain'}
 MAX_ATTEMPTS = 4
@@ -202,7 +202,7 @@ class ManualPublisher:
                 received = [x['message_id'] for x in results if isinstance(x, dict) and positive_int(x.get('message_id'))]
                 if len(results) == len(ids) == len(received) and len(set(received)) == len(ids):
                     outcome = 'acknowledged'
-        except BotCooldownDeferred as exc:
+        except (BotCooldownDeferred, JournalCapacityDeferred) as exc:
             delay = max(1, exc.seconds)
             outcome = 'pending'
             deferred_before_transport = True

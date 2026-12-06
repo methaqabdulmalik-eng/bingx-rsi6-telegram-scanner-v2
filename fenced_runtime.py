@@ -6,7 +6,7 @@ import threading
 import time
 import requests
 from disaster_recovery import VaultError
-from dispatch_control import BotCooldownDeferred
+from dispatch_control import BotCooldownDeferred, JournalCapacityDeferred
 from fenced_vault import _payload
 from recovery_policy import FreshnessPolicy
 
@@ -52,7 +52,7 @@ def retry_api(session, stream, transport, rejected_type, *, freshness_policy=Non
                 # The final checkpoint/freshness verification itself can consume the lease.
                 session.store.verify_exposed(session.lease,op,method,frozen)
                 if session.stop_requested(): raise VaultError('Session stopping before transport')
-        except BotCooldownDeferred:
+        except (BotCooldownDeferred, JournalCapacityDeferred):
             raise  # no durable intent or transport started
         except RetryDeferred as exc:
             # Internal deferral: no request was made. Preserve caller's pending state.
@@ -74,7 +74,7 @@ def retry_api(session, stream, transport, rejected_type, *, freshness_policy=Non
             # receives at least the independently persisted cooldown.
             if isinstance(exc,rejected_type): raise rejected_type(code,delay) from None
             raise
-        except BotCooldownDeferred as exc:
+        except (BotCooldownDeferred, JournalCapacityDeferred) as exc:
             # A transport cannot attest a pre-admission deferral; effect unknown.
             with session._lock: session._fail()
             raise VaultError('Unexpected admission exception from transport') from exc
@@ -224,7 +224,7 @@ class IsolatedRuntime:
     Caller supplies synthetic transport and synthetic market fixtures, owns the
     workspace lock and uses shared stop events. No provider selection here.
     """
-    def __init__(self,session,transport,rejected_type,*,isolate_stale=False,pressure_limit=None,shared_cooldown=False,read_rejected_type=None,journal_reserve=None):
+    def __init__(self,session,transport,rejected_type,*,isolate_stale=False,pressure_limit=None,shared_cooldown=False,read_rejected_type=None,journal_reserve=None,protect_journal=False):
         if type(isolate_stale) is not bool: raise ValueError('Explicit isolation flag required')
         if type(shared_cooldown) is not bool or (shared_cooldown and read_rejected_type is None):
             raise ValueError('Shared cooldown requires explicit read rejection classifier')
@@ -235,6 +235,19 @@ class IsolatedRuntime:
         if journal_reserve is not None and (pressure_limit is None or type(journal_reserve) is not int
                 or not 0<=journal_reserve<=MAX_JOURNAL-4):
             raise ValueError('Journal reserve requires bounded queue admission')
+        if type(protect_journal) is not bool or (protect_journal and journal_reserve is None):
+            raise ValueError('Protected journal requires explicit reserve')
+        self.protect_journal=protect_journal
+        if protect_journal:
+            try:
+                with session._lock:
+                    session._check()
+                    if session.stop_requested(): raise VaultError('Session stopping')
+                    if not session.store.reserve_alert_capacity(session.lease,0,manual_floor=journal_reserve):
+                        raise VaultError('Insufficient journal capacity for protected runtime')
+            except Exception:
+                with session._lock: session._fail()
+                raise
         self.journal_reserve=journal_reserve
         self.pressure_limit=pressure_limit
         self.shared_cooldown=shared_cooldown
@@ -246,10 +259,28 @@ class IsolatedRuntime:
         self.receiver=FencedReceiver(session,transport,read_rejected_type=read_rejected_type if shared_cooldown else None)
 
     def journal_admit(self, observations):
-        """Conservative estimate: up to two sends plus two edits per observation.
-        Manual operations can consume headroom concurrently; hard cap still applies.
+        """Budget up to two sends plus two edits per observation.
+
+        Legacy mode is advisory. Explicit protected mode reserves aggregate
+        rows in the vault transaction, not a per-observation ticket.
         """
+        if type(observations) is not int or observations < 0:
+            raise ValueError('Invalid observation count')
+        if self.protect_journal:
+            try:
+                with self.session._lock:
+                    self.session._check()
+                    if self.session.stop_requested(): raise VaultError('Session stopping')
+                    return self.session.store.reserve_alert_capacity(self.session.lease,4*observations,manual_floor=self.journal_reserve)
+            except Exception:
+                with self.session._lock: self.session._fail()
+                raise
         return self.session.store.journal_remaining(self.session.lease)>=4*observations+self.journal_reserve
+
+    def prepare_replay(self, observations):
+        if self.protect_journal and not self.journal_admit(observations):
+            with self.session._lock: self.session._fail()
+            raise VaultError('Insufficient protected capacity for accepted FIFO replay')
 
     def bind_freshness(self, policy):
         """Bind the same configured scanner policy before starting the harness."""

@@ -875,7 +875,7 @@ def process_scan_result(state, item, ticker_map, ticker_requested_mono=None, *, 
     return "partial_delivery"
 
 
-def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_stale=False, pressure_limit=None, journal_admit=None):
+def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_stale=False, pressure_limit=None, journal_admit=None, journal_prepare=None):
 
     cycle_started = time.monotonic()
 
@@ -895,6 +895,8 @@ def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_sta
             save_state(state)
     elif state.get("signal_quarantine"):
         raise OutboxError("Quarantine requires explicit review or isolated runtime")
+    if journal_prepare is not None and (journal_admit is None or not callable(journal_prepare)):
+        raise OutboxError("Replay protection requires journal admission")
     if journal_admit is not None and (pressure_limit is None or not callable(journal_admit)):
         raise OutboxError("Journal pressure requires queue admission")
     if pressure_limit is not None:
@@ -972,6 +974,12 @@ def scan_cycle(state, *, priority=(), deadline=None, alert_api=None, isolate_sta
         if outbox is not None:
             # Replay in FIFO order even if the market endpoint is unavailable.
             pending = outbox.pending()
+            if journal_prepare is not None:
+                try:
+                    journal_prepare(len(pending))
+                except Exception:
+                    request_session_stop()
+                    raise
             _metrics.add("outbox_replay_scheduled", len(pending))
             for entry in pending:
                 submit_entry(entry)
@@ -1129,6 +1137,8 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint, *, fenced
                 or _freshness_policy is None or type(max_cycles) is not int or not 1<=max_cycles<=100):
             raise ValueError("Isolated runtime requires mirrored guards and bounded cycles")
         fenced_runtime.bind_freshness(_freshness_policy)
+        if getattr(fenced_runtime,"protect_journal",False):
+            fenced_runtime.prepare_replay(_signal_outbox.depth())
         if not getattr(fenced_runtime,"isolate_stale",False):
             _freshness_policy.preflight(_signal_outbox.pending(), state)
     elif max_cycles is not None:
@@ -1180,7 +1190,7 @@ def _run_session(run_minutes, pause_seconds, state, manual_checkpoint, *, fenced
             try:
 
                 report = scan_cycle(state, priority=priority, deadline=stop_at,
-                                    **({"alert_api": fenced_runtime.alert_api, **({"isolate_stale": True} if getattr(fenced_runtime,"isolate_stale",False) else {}), **({"pressure_limit": fenced_runtime.pressure_limit} if getattr(fenced_runtime,"pressure_limit",None) is not None else {}), **({"journal_admit": fenced_runtime.journal_admit} if getattr(fenced_runtime,"journal_reserve",None) is not None else {})} if fenced_runtime is not None else {}))
+                                    **({"alert_api": fenced_runtime.alert_api, **({"isolate_stale": True} if getattr(fenced_runtime,"isolate_stale",False) else {}), **({"pressure_limit": fenced_runtime.pressure_limit} if getattr(fenced_runtime,"pressure_limit",None) is not None else {}), **({"journal_admit": fenced_runtime.journal_admit} if getattr(fenced_runtime,"journal_reserve",None) is not None else {}), **({"journal_prepare": fenced_runtime.prepare_replay} if getattr(fenced_runtime,"protect_journal",False) else {})} if fenced_runtime is not None else {}))
                 priority = report.next_priority
                 if report.stop_reason in ("shared_cooldown", "systemic_failures") or not report.results:
                     outage_streak += 1
