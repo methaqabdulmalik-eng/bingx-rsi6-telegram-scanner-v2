@@ -1,0 +1,347 @@
+"""F.3 offline transactional ownership and durable transport evidence.
+
+Reference only: SQLite on one trusted host, no network/provider/production wiring.
+An expired owner is NEVER replaced automatically. Telegram cannot enforce fences.
+"""
+import base64
+from contextlib import contextmanager
+from dataclasses import dataclass
+import hashlib
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import stat
+import tempfile
+import time
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cloud_continuity import MARKER, STARTED, COMPLETION
+from disaster_recovery import Receipt, VaultError
+from session_state import NAMES, MAX_BYTES, seal, restore
+from state_store import canonical, digest, latest, session_lock
+
+MAX_JOURNAL = 4096  # reference bound; no eviction
+MAX_PAYLOAD = 32768
+MAX_HEAD = 64 * 1024 * 1024
+METHODS = ('sendMessage', 'copyMessage', 'copyMessages')
+
+
+@dataclass(frozen=True)
+class Lease:
+    epoch: int
+    token: str
+
+
+def _sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _anchors(root):
+    result = {}
+    for name in NAMES[::2]:
+        gen, state, repair = latest(root/name)
+        if gen <= 0 or repair or not (root/(name+'.bak')).is_file():
+            raise VaultError('Incomplete checkpoint pair')
+        result[name] = [gen, digest(gen, state)]
+    return result
+
+
+def _progress(current, previous):
+    for name, (gen, sha) in current.items():
+        old_gen, old_sha = previous[name]
+        if gen < old_gen or (gen == old_gen and sha != old_sha):
+            raise VaultError('Checkpoint rollback or divergence')
+
+
+def _payload(method, payload):
+    if method not in METHODS or not isinstance(payload, dict) or 'chat_id' not in payload:
+        raise VaultError('Unsupported transport intent')
+    allowed = {'sendMessage': {'chat_id','text','parse_mode'}, 'copyMessage': {'chat_id','from_chat_id','message_id'}, 'copyMessages': {'chat_id','from_chat_id','message_ids'}}[method]
+    if set(payload) - allowed or ('parse_mode' in payload and payload['parse_mode'] not in ('HTML','Markdown','MarkdownV2')):
+        raise VaultError('Unsupported transport fields')
+    chat = payload['chat_id']
+    if type(chat) not in (int, str) or not str(chat) or len(str(chat)) > 128:
+        raise VaultError('Invalid destination')
+    if method != 'sendMessage':
+        if type(payload.get('from_chat_id')) not in (int, str) or not str(payload['from_chat_id']):
+            raise VaultError('Invalid source')
+        ids = [payload.get('message_id')] if method == 'copyMessage' else payload.get('message_ids')
+        if not isinstance(ids, list) or not 1 <= len(ids) <= 100 or any(type(i) is not int or i <= 0 for i in ids) or len(set(ids)) != len(ids):
+            raise VaultError('Invalid copy batch')
+    elif not isinstance(payload.get('text'), str) or not payload['text']:
+        raise VaultError('Invalid message text')
+    encoded = canonical(payload)
+    if len(encoded) > MAX_PAYLOAD:
+        raise VaultError('Intent too large')
+    return json.loads(encoded)
+
+
+def _receipts(method, payload, result):
+    rows = result if method == 'copyMessages' else [result]
+    count = len(payload['message_ids']) if method == 'copyMessages' else 1
+    if not isinstance(rows, list) or len(rows) != count:
+        raise VaultError('Unconfirmed transport result')
+    ids = [r.get('message_id') if isinstance(r, dict) else None for r in rows]
+    if any(type(i) is not int or i <= 0 for i in ids) or len(set(ids)) != count:
+        raise VaultError('Unconfirmed transport receipts')
+    return ids
+
+
+class FencedVault:
+    """Single encrypted head: ownership, journal and checkpoint in one transaction.
+
+    Uses a store clock shared by the local test host. Production requires an
+    authoritative provider clock, authenticated server operations and pinned head.
+    No migration from ReferenceVault or automatic recovery of abandoned owner.
+    """
+    def __init__(self, path, scope, key, *, clock=None):
+        self.path = Path(path).absolute()
+        if not isinstance(scope, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', scope):
+            raise VaultError('Invalid scope')
+        if not isinstance(key, bytes) or len(key) != 32:
+            raise VaultError('Invalid key')
+        self.scope = scope
+        self.key = hmac.new(key, b'F.3 ownership\0'+scope.encode('ascii'), hashlib.sha256).digest()
+        self.snapshot_key = hmac.new(self.key, b'checkpoint', hashlib.sha256).digest()
+        self.clock = clock or (lambda: time.time_ns()//1_000_000)
+        self._safe()
+
+    def _safe(self):
+        info = self.path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mode & 0o077:
+            raise VaultError('Unsafe reference store')
+
+    def _outside(self, root):
+        root = Path(root).resolve()
+        if self.path.resolve().is_relative_to(root):
+            raise VaultError('Store inside runner')
+        return root
+
+    def _now(self, head=None):
+        n = self.clock()
+        if type(n) is not int or not 0 <= n < 2**63-3600000 or (head is not None and n < head['clock']):
+            raise VaultError('Store clock invalid or regressed')
+        return n
+
+    def _aad(self, rev):
+        return f'F.3/{self.scope}/{rev}'.encode('ascii')
+
+    def _encode(self, head, rev):
+        data = canonical(head)
+        if len(data) > MAX_HEAD:
+            raise VaultError('Reference head capacity exceeded')
+        nonce = secrets.token_bytes(12)
+        return nonce + AESGCM(self.key).encrypt(nonce, data, self._aad(rev))
+
+    @contextmanager
+    def _tx(self):
+        self._safe()
+        db = sqlite3.connect(self.path.as_uri()+'?mode=rw', uri=True, isolation_level=None, timeout=5)
+        try:
+            db.execute('PRAGMA synchronous=FULL')
+            db.execute('BEGIN IMMEDIATE')
+            yield db
+            db.commit()
+        finally:
+            db.close()  # rollback uncommitted writes
+
+    def _read(self, db):
+        rows = db.execute('SELECT revision, sha, blob FROM fenced_head').fetchall()
+        if len(rows) != 1:
+            raise VaultError('Missing or ambiguous head')
+        rev, sha, blob = rows[0]
+        receipt = Receipt(rev, sha)
+        if not isinstance(blob, bytes) or not 28 <= len(blob) <= MAX_HEAD+28 or _sha(blob) != sha:
+            raise VaultError('Head digest mismatch')
+        head = json.loads(AESGCM(self.key).decrypt(blob[:12], blob[12:], self._aad(rev)))
+        if head.get('version') != 1 or head.get('scope') != self.scope:
+            raise VaultError('Head schema mismatch')
+        return receipt, head
+
+    def _write(self, db, receipt, head):
+        head['clock'] = self._now(head)
+        rev = receipt.revision+1
+        blob = self._encode(head, rev)
+        new = Receipt(rev, _sha(blob))
+        cur = db.execute('UPDATE fenced_head SET revision=?,sha=?,blob=? WHERE id=1 AND revision=? AND sha=?', (rev,new.sha256,blob,receipt.revision,receipt.sha256))
+        if cur.rowcount != 1:
+            raise VaultError('CAS not confirmed')
+        return new
+
+    @classmethod
+    def create(cls, path, scope, key, root, *, clock=None):
+        root = Path(root).resolve(); path = Path(path).absolute()
+        if path.resolve().is_relative_to(root):
+            raise VaultError('Store inside runner')
+        with session_lock(root/'.scanner-session.lock'):
+            fd = os.open(path, os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW, 0o600)
+            os.close(fd)
+            store = cls(path,scope,key,clock=clock)
+            snapshot = seal(root,store.snapshot_key,scope+'/f3',1)
+            head = dict(version=1,scope=scope,epoch=0,owner=None,clock=store._now(),snapshot_revision=1,
+                        snapshot=base64.b64encode(snapshot).decode('ascii'), anchors=_anchors(root),journal={})
+            blob = store._encode(head,1); receipt = Receipt(1,_sha(blob))
+            with store._tx() as db:
+                db.execute('CREATE TABLE fenced_head (id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL,sha TEXT NOT NULL,blob BLOB NOT NULL)')
+                db.execute('INSERT INTO fenced_head VALUES(1,?,?,?)',(1,receipt.sha256,blob))
+        return store,receipt
+
+    def inspect(self, expected=None):
+        """Authenticated evidence, never authorization; pin receipt independently."""
+        with self._tx() as db:
+            receipt, head = self._read(db)
+            if expected is not None and receipt != expected:
+                raise VaultError('Pinned head mismatch')
+            # Do not reveal the ownership secret or encrypted checkpoint body.
+            owner = head['owner']
+            return receipt, dict(epoch=head['epoch'], owned=owner is not None,
+                                 expires_at=owner['expires_at'] if owner else None,
+                                 journal=head['journal'])
+
+    def _owner(self, head, lease, *, active=True):
+        owner = head['owner']
+        if not isinstance(lease, Lease) or owner is None or lease.epoch != head['epoch'] or not isinstance(lease.token,str) or not hmac.compare_digest(lease.token,owner['token']):
+            raise VaultError('Ownership rejected')
+        now = self._now(head)
+        if active and now >= owner['expires_at']:
+            raise VaultError('Ownership expired; no automatic takeover')
+        return now
+
+    def claim(self, root, expected, *, ttl_ms=60000):
+        if not isinstance(expected, Receipt) or type(ttl_ms) is not int or not 1000 <= ttl_ms <= 3600000:
+            raise VaultError('Pinned receipt and bounded TTL required')
+        root = self._outside(root)
+        with session_lock(root/'.scanner-session.lock'):
+            if any((root/n).exists() or (root/n).is_symlink() for n in (*NAMES,MARKER,STARTED,COMPLETION,'state.enc')):
+                raise VaultError('Nonempty recovery target')
+            with self._tx() as db:
+                old, head = self._read(db)
+                if old != expected or head['owner'] is not None:
+                    raise VaultError('Stale head or unresolved owner; takeover forbidden')
+                if any(r['status']!='acknowledged' for r in head['journal'].values()):
+                    raise VaultError('Unresolved transport evidence')
+                now = self._now(head)
+                head['epoch'] += 1
+                lease = Lease(head['epoch'],secrets.token_hex(32))
+                head['owner'] = dict(token=lease.token,expires_at=now+ttl_ms,root=str(root))
+                receipt = self._write(db,old,head)
+            # Ownership is durable BEFORE local restoration. Lost response or
+            # failed restore leaves the owner held, never opens another session.
+            restore(root,base64.b64decode(head['snapshot'],validate=True),self.snapshot_key,self.scope+'/f3',head['snapshot_revision'])
+            if _anchors(root) != head['anchors']:
+                raise VaultError('Restored anchors mismatch')
+            return lease,receipt
+
+    def renew(self, lease, *, ttl_ms=60000):
+        if type(ttl_ms) is not int or not 1000 <= ttl_ms <= 3600000:
+            raise VaultError('Invalid TTL')
+        with self._tx() as db:
+            old,head = self._read(db)
+            now = self._owner(head,lease)
+            head['owner']['expires_at'] = now+ttl_ms
+            return self._write(db,old,head)
+
+    def begin(self, lease, operation, method, payload):
+        if not isinstance(operation,str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}',operation):
+            raise VaultError('Invalid operation identifier')
+        payload = _payload(method,payload)
+        with self._tx() as db:
+            old,head = self._read(db)
+            self._owner(head,lease)
+            if operation in head['journal'] or len(head['journal']) >= MAX_JOURNAL:
+                raise VaultError('Duplicate or full transport journal; no eviction')
+            head['journal'][operation] = dict(epoch=lease.epoch,method=method,payload=payload,status='intent',receipts=[])
+            return self._write(db,old,head)
+
+    def gate(self, lease, operation, method, payload):
+        with self._tx() as db:
+            old,head = self._read(db)
+            self._owner(head,lease)
+            row = head['journal'].get(operation)
+            if row is None or row['epoch'] != lease.epoch or row['status'] != 'intent' or row['method'] != method or canonical(row['payload']) != canonical(_payload(method,payload)):
+                raise VaultError('Missing matching durable intent')
+            # Consume authorization once before transport, atomically. Even if
+            # caller dies before sending, status stays ambiguous, never retried.
+            row['status'] = 'exposed'
+            return self._write(db,old,head)
+
+    def verify_exposed(self, lease, operation, method, payload):
+        """Recheck after the durable gate commit, before invoking fake transport.
+
+        Not atomic with a network request. No other owner can take over while
+        this exposure remains unresolved, even if the lease later expires.
+        """
+        with self._tx() as db:
+            _,head = self._read(db)
+            self._owner(head,lease)
+            row = head['journal'].get(operation)
+            if row is None or row['epoch'] != lease.epoch or row['status'] != 'exposed' or row['method'] != method or canonical(row['payload']) != canonical(_payload(method,payload)):
+                raise VaultError('Exposed operation no longer verified')
+
+    def acknowledge(self, lease, operation, result):
+        with self._tx() as db:
+            old,head = self._read(db)
+            self._owner(head,lease,active=False)  # late actual receipt is evidence
+            row = head['journal'].get(operation)
+            if row is None or row['epoch'] != lease.epoch or row['status'] != 'exposed':
+                raise VaultError('No exposed intent to acknowledge')
+            invalid = False
+            try:
+                row['receipts'] = _receipts(row['method'],row['payload'],result)
+            except VaultError:
+                # A partial batch is evidence, NOT a mapping of source to destination.
+                rows = result if isinstance(result,list) else [result]
+                row['receipts'] = list(dict.fromkeys(r['message_id'] for r in rows[:100]
+                    if isinstance(r,dict) and type(r.get('message_id')) is int and r['message_id'] > 0))
+                invalid = True
+            row['status'] = 'uncertain' if invalid else 'acknowledged'
+            receipt = self._write(db,old,head)
+        if invalid:
+            raise VaultError('Partial or invalid result preserved for review')
+        return receipt
+
+    def release(self, root, lease, expected, *, reviewed_operations):
+        """Explicit quiescent release only; review declaration is NOT proof of
+        scanner/Telegram reconciliation. No automatic abandoned-owner release.
+        """
+        if not isinstance(expected,Receipt):
+            raise VaultError('Pinned receipt required')
+        root = self._outside(root)
+        with session_lock(root/'.scanner-session.lock'):
+            with self._tx() as db:
+                old,head = self._read(db)
+                self._owner(head,lease)
+                if old != expected or head['owner']['root'] != str(root):
+                    raise VaultError('Pinned head or workspace mismatch')
+                own = {k:v for k,v in head['journal'].items() if v['epoch']==lease.epoch}
+                if any(v['status']!='acknowledged' for v in own.values()) or set(reviewed_operations)!=set(own):
+                    raise VaultError('Unresolved or unreviewed transport evidence')
+                anchors = _anchors(root)
+                _progress(anchors,head['anchors'])
+                revision = old.revision+1
+                blob = seal(root,self.snapshot_key,self.scope+'/f3',revision)
+                head.update(snapshot_revision=revision,snapshot=base64.b64encode(blob).decode('ascii'),anchors=anchors,owner=None)
+                return self._write(db,old,head)
+
+
+class ReferenceTransport:
+    """Guard a supplied OFFLINE fake transport, not an enabled Telegram client.
+
+    Do not retry an operation on any error. The stable operation id must be
+    assigned by the future integration. Acknowledgement failure is unresolved.
+    """
+    def __init__(self, store, lease, transport):
+        self.store,self.lease,self.transport = store,lease,transport
+
+    def send(self, operation, method, payload):
+        frozen = _payload(method,payload)
+        self.store.begin(self.lease,operation,method,frozen)
+        self.store.gate(self.lease,operation,method,frozen)
+        self.store.verify_exposed(self.lease,operation,method,frozen)
+        result = self.transport(method,frozen)
+        self.store.acknowledge(self.lease,operation,result)
+        return result
