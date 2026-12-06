@@ -24,6 +24,7 @@ class History:
             raise PlanError('Invalid history binding')
         self.scope = scope
         self.key = hmac.new(key, b'F.5.5b historical journal v1', hashlib.sha256).digest()
+        self._cached_index = None  # one immutable index, never cached payloads
 
     def _aad(self, generation):
         return canonical(['F.5.5b history v1', self.scope, generation])
@@ -68,12 +69,15 @@ class History:
         """Never reject an actual ACK solely for target collision. Block NEW intents.
         Archived IDs and dependencies must never re-enter active state.
         """
-        targets=self._validate(rows)
-        if not isinstance(active,dict) or set(active)&set(rows):
+        return self.check_index(active, (frozenset(rows), frozenset(self._validate(rows))), old_active=old_active)
+
+    def check_index(self, active, index, *, old_active=None):
+        ids, targets = index
+        if not isinstance(active,dict) or set(active)&ids:
             raise PlanError('Historical identity cannot re-enter active journal')
         for op,row in active.items():
             ident=row.get('identity',{})
-            if ident.get('parent') in rows:
+            if ident.get('parent') in ids:
                 raise PlanError('Historical parent cannot authorize a new operation')
             # Block any live edit of an archived target, including ambiguous
             # resolution against a newer send with the same receipt ID.
@@ -87,7 +91,7 @@ class History:
     def init(self, db):
         db.execute(f'CREATE TABLE {TABLE} (id INTEGER PRIMARY KEY CHECK(id=1), generation INTEGER NOT NULL, blob BLOB NOT NULL)')
 
-    def read(self, db, ref):
+    def _verified_blob(self, db, ref):
         if not isinstance(ref,dict) or set(ref)!={'generation','sha256','count'} or type(ref['generation']) is not int or not 1<=ref['generation']<2**63 or type(ref['count']) is not int or not 0<=ref['count']<=MAX_ROWS:
             raise PlanError('Invalid history reference')
         entries=db.execute(f'SELECT generation,blob FROM {TABLE}').fetchall()
@@ -95,11 +99,31 @@ class History:
         generation,blob=entries[0]
         if generation!=ref['generation'] or not isinstance(blob,bytes) or not 28<=len(blob)<=MAX_BYTES+28 or _sha(blob)!=ref['sha256']:
             raise PlanError('History reference mismatch')
+        return generation,blob
+
+    def _decode(self, generation, blob, count):
         try: rows=json.loads(AESGCM(self.key).decrypt(blob[:12],blob[12:],self._aad(generation)))
         except Exception as exc: raise PlanError('History authentication failed') from exc
-        self._validate(rows)
-        if len(rows)!=ref['count']: raise PlanError('History count mismatch')
+        targets=self._validate(rows)
+        if len(rows)!=count: raise PlanError('History count mismatch')
+        return rows, (frozenset(rows), frozenset(targets))
+
+    def read(self, db, ref):
+        generation,blob=self._verified_blob(db,ref)
+        rows,_=self._decode(generation,blob,ref['count'])
         return rows
+
+    def index(self, db, ref):
+        # Always re-read and hash the actual ciphertext. Cache only derived
+        # immutable IDs/targets, bound to the exact authenticated reference.
+        generation,blob=self._verified_blob(db,ref)
+        key=(generation,ref['sha256'],ref['count'],MAX_ROWS,MAX_BYTES)
+        cached=self._cached_index
+        if cached is not None and cached[0]==key:
+            return cached[1]
+        _,index=self._decode(generation,blob,ref['count'])
+        self._cached_index=(key,index)
+        return index
 
     def append(self, db, old_ref, new_rows):
         old={} if old_ref is None else self.read(db,old_ref)

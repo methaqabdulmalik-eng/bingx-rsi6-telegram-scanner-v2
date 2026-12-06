@@ -14,10 +14,12 @@ from journal_history import History
 
 
 class ArchiveFencedVault(FencedVault):
-    def __init__(self,path,scope,key,*,clock=None,synthetic_only=False):
+    def __init__(self,path,scope,key,*,clock=None,synthetic_only=False,cache_history=False):
         if synthetic_only is not True: raise VaultError('Explicit synthetic-only opt-in required')
         super().__init__(path,scope,key,clock=clock,compact_head=False)
         self.legacy=FencedVault(path,scope,key,clock=self.clock,compact_head=False)
+        if type(cache_history) is not bool: raise VaultError('Invalid history cache option')
+        self.cache_history=cache_history
         self.history=History(scope,self.key)
 
     def _aad(self,rev):
@@ -31,21 +33,33 @@ class ArchiveFencedVault(FencedVault):
     def begin(self,*args,**kwargs):
         raise VaultError('Legacy nonlogical transport is forbidden in archive mode')
 
+    def _verified_head(self,db):
+        pin,head=super()._read(db)
+        if self.cache_history:
+            index=self.history.index(db,head.get('history'))
+            self.history.check_index(head['journal'],index)
+        else:
+            index=self.history.read(db,head.get('history'))
+            self.history.check_active(head['journal'],index)
+        return pin,head,index
+
     def _read(self,db):
         try:
-            pin,head=super()._read(db)
-            rows=self.history.read(db,head.get('history'))
-            self.history.check_active(head['journal'],rows)
+            pin,head,_=self._verified_head(db)
             return pin,head
         except Exception as exc: raise VaultError('Archive head verification failed') from exc
 
     def _write(self,db,receipt,head,*,valid_until=None):
-        actual,old=self._read(db)
+        try: actual,old,evidence=self._verified_head(db)
+        except Exception as exc: raise VaultError('Archive head verification failed') from exc
         if actual!=receipt or old['history']!=head.get('history'):
             raise VaultError('Unexpected archive reference change')
         try:
-            rows=self.history.read(db,old['history'])
-            self.history.check_active(head['journal'],rows,old_active=old['journal'])
+            if self.cache_history:
+                self.history.check_index(head['journal'],evidence,old_active=old['journal'])
+            else:
+                rows=self.history.read(db,old['history'])
+                self.history.check_active(head['journal'],rows,old_active=old['journal'])
         except PlanError as exc: raise VaultError('Historical admission denied') from exc
         return super()._write(db,receipt,head,valid_until=valid_until)
 

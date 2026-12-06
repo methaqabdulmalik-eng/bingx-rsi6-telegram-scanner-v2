@@ -40,14 +40,14 @@ def seed_legacy(legacy, path, scope, key, source, count, **kw):
     return store,pin,rows
 
 
-def measure(count):
+def measure(count, *, cache_history=False):
     legacy=fenced_vault.FencedVault
     evidence={}
     class Factory:
         @classmethod
         def create(cls,path,scope,key,source,**kw):
             _,pin,rows=seed_legacy(legacy,path,scope,key,source,count,**kw)
-            store=ArchiveFencedVault(path,scope,key,synthetic_only=True)
+            store=ArchiveFencedVault(path,scope,key,synthetic_only=True,cache_history=cache_history)
             pin,n=store.compact(pin,reviewed=True,migrate=True)
             if n!=count or store.archived_evidence(pin)!=rows or store.inspect(pin)[1]['journal']:
                 raise AssertionError('Archive capacity/evidence gate failed')
@@ -58,13 +58,20 @@ def measure(count):
     # run() owns the temporary workspace and has already removed it; verified
     # history on every transaction and the initial pinned evidence gate above.
     result['archived_rows']=count
+    result['cache_history']=cache_history
     return result
 
 
 def main():
     logging.disable(logging.CRITICAL)
-    for count in (0,2,128):
-        print('F55B_BENCHMARK '+json.dumps(measure(count),allow_nan=False),flush=True)
+    for repeat in (1,2):
+        modes=(False,True) if repeat==1 else (True,False)
+        for count in (0,128,4096):
+            # Large unoptimized history is intentionally excluded: bound CI runtime.
+            for cached in ((False,) if count==0 else modes if count==128 else (True,)):
+                result=measure(count,cache_history=cached)
+                result['repeat']=repeat
+                print('F55B_BENCHMARK '+json.dumps(result,allow_nan=False),flush=True)
 
 
 if __name__=='__main__': main()
