@@ -86,7 +86,8 @@ def rotate(w,expected,reviewer,admin_connect,*,reviewed=False,_fault=None):
         from segment_history_fixture import _audit_locked
         _audit_locked(w,cur,expected)
         state,total=w._replay(cur,expected)
-        if _inventory(w,expected,state,total)['unresolved']:
+        from retained_rotation_fixture import rotation_allowed
+        if not rotation_allowed(w,expected,state,total):
             raise LedgerError('unresolved operations block rotation')
         raw=canonical(dict(state=_serialized(state),state_tag=_state_tag(w,state),
                            copy_order=_copy_order(state)))

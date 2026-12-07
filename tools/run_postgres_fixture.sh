@@ -61,3 +61,4 @@ python3 -m tools.segment_lease_tests
 python3 -m tools.lease_boundary_tests
 python3 -m tools.segment_owner_tests
 python3 -m tools.segment_interruption_tests
+python3 -m tools.retained_rotation_tests

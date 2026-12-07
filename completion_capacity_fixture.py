@@ -41,16 +41,21 @@ def obligations(scope,state):
         elif phase in ('ack','unknown','rejected','interrupted'):
             conf=confirms.get(op)
             manual+=3 if conf is None else {'intent':2,'exposed':1}.get(conf['phase'],0)
+    recovery=int(state.get('retained_evidence_rotation') is True)
     return dict(alert_events=alert,manual_events=manual,review_events=review,
-                reserved_events=alert+manual+review,
-                reserved_bytes=(alert+manual+review)*UNIT)
+                **({'recovery_events':recovery} if recovery else {}),
+                reserved_events=alert+manual+review+recovery,
+                reserved_bytes=(alert+manual+review+recovery)*UNIT)
 
 def _enabled(cur,scope):
     cur.execute('SELECT 1 FROM f73_fixture.completion_guard WHERE scope=%s',(scope,))
     return cur.fetchone() is not None
 
 def enforce(cur,w,before,event,after,remaining_events,remaining_bytes):
-    if not _enabled(cur,w.scope): return
+    if not _enabled(cur,w.scope):
+        if after.get('retained_evidence_rotation'):
+            raise LedgerError('retained rotation requires completion guard')
+        return
     action=event.get('action')
     if action in ('settle_fifo','quarantine_head'):
         if any(r['phase'] in ('intent','exposed') for r in before.get('edits',{}).values()):

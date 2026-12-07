@@ -74,7 +74,8 @@ def _audit_locked(w,cur,expected):
             restored=_restore_rotation(w,prior,anchor,blob,sig)
             if restored!=state or _copy_order(restored)!=_copy_order(state):
                 raise LedgerError('historical checkpoint differs from replay')
-            if _inventory(w,prior,state,active_total)['unresolved']:
+            from retained_rotation_fixture import rotation_allowed
+            if not rotation_allowed(w,prior,state,active_total):
                 raise LedgerError('historical rotation carried unresolved operation')
             prior=GlobalPin(rev,digest)
             anchor=digest
