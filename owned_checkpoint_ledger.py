@@ -72,7 +72,7 @@ class OwnedCheckpointLedger(PostgresLedger):
                 pin=self._store_snapshot(cur,root,GENESIS,None)
         return pin
 
-    def append_checkpoint(self,root,expected,command,*,_fault=None,_prepare=None):
+    def append_checkpoint(self,root,expected,command,*,_fault=None,_prepare=None,_validate=None):
         if not isinstance(expected,SnapshotPin):
             raise LedgerError('exact independent snapshot and ledger pin required')
         root=self._root(root)
@@ -81,6 +81,7 @@ class OwnedCheckpointLedger(PostgresLedger):
             if old!=expected.ledger or new.revision!=old.revision+1:
                 raise LedgerError('ledger/snapshot revision mismatch')
             result.append(self._store_snapshot(cur,root,new,expected))
+            if _validate is not None: _validate(cur,old,result[0])
             # Optional trusted independent witness, before final lease check.
             if _prepare is not None: _prepare(expected,result[0])
         def fault(stage,pin):
