@@ -151,11 +151,27 @@ class ZoneIntegrationTests(unittest.TestCase):
         self.assertEqual(latest(t/NAMES[0])[1][KEY]['items'],[])
         self.assertFalse(self.calls)
     def test_no_effect_cannot_delete_other_head(self):
-        self.add(50); self.add(50,'B-USDT'); old=self.w.current()
-        raw=self.cp.verify()[1]; raw[KEY]['items'].pop(1); self.cp.local.save(raw)
-        with self.assertRaises(LedgerError):
+        first=self.add(50); second=self.add(50,'B-USDT'); old=self.w.current()
+        # Remove the head AND the unrelated tail. An empty FIFO is locally
+        # well-formed, but not an exact single-head completion.
+        raw=self.cp.verify()[1]
+        raw[KEY]['items'].clear()
+        self.cp.local.save(raw)
+        with self.assertRaisesRegex(LedgerError,'only exact terminal FIFO head may be consumed'):
             self.c.append(self.root,dict(kind='complete',epoch=1,token='a'*64,entry_id=1,operations=[],snapshot_digest=old.digest))
         self.assertEqual(self.w.current(),old)
+        target,_=self.recover()
+        self.assertEqual(latest(target/NAMES[0])[1][KEY]['items'],[first,second])
+        self.assertEqual(latest(target/NAMES[0])[1][KEY]['next_id'],3)
+    def test_local_tail_deletion_rejected_before_commit(self):
+        from signal_outbox import OutboxError
+        first=self.add(50); second=self.add(50,'B-USDT'); old=self.w.current()
+        raw=self.cp.verify()[1]; raw[KEY]['items'].pop(1)
+        with self.assertRaisesRegex(OutboxError,'Outbox tail does not match sequence'):
+            self.cp.local.save(raw)
+        self.assertEqual(self.w.current(),old)
+        target,_=self.recover()
+        self.assertEqual(latest(target/NAMES[0])[1][KEY]['items'],[first,second])
     def test_reversal_does_not_erase_old_receipts_on_timeout(self):
         self.add(4); self.step(); self.add(99)
         def fail(m,p): raise TimeoutError('fixture')
