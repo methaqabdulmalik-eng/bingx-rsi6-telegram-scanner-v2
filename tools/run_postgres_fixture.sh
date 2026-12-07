@@ -47,3 +47,4 @@ python3 -m tools.overlap_stress_tests
 python3 -m tools.cold_archive_tests
 python3 -m tools.cold_archive_store_tests
 python3 -m tools.replay_checkpoint_tests
+python3 -m tools.checkpoint_write_tests

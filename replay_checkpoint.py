@@ -104,31 +104,41 @@ def suffix_inventory(ledger,base,expected,blob,signature,*,reviewed=False):
     _guard(ledger,expected)
     if reviewed is not True or base.revision>expected.revision:
         raise LedgerError('explicit reviewed suffix and ordered pins required')
+    with ledger._tx() as cur:
+        state,total=replay_suffix(ledger,cur,base,expected,blob,signature)
+        return _inventory(ledger,expected,state,total)
+
+
+def replay_suffix(ledger,cur,base,expected,blob,signature):
+    """Replay using caller's transaction and exact head lock; no fallback."""
+    _guard(ledger,base)
+    _guard(ledger,expected)
+    if base.revision>expected.revision:
+        raise LedgerError('checkpoint is newer than expected head')
     state,total=_open(ledger,base,blob,signature)
     prior=base
-    with ledger._tx() as cur:
-        cur.execute('SELECT revision,digest,genesis_tag FROM f63_candidate.head WHERE scope=%s FOR UPDATE',(ledger.scope,))
-        row=cur.fetchone()
-        if (row is None or Pin(row[0],row[1])!=expected
-                or not hmac.compare_digest(row[2],ledger._genesis_tag())):
-            raise LedgerError('exact current head required')
-        cur.execute('SELECT revision,previous,digest,blob FROM f63_candidate.event WHERE scope=%s AND revision>%s ORDER BY revision',
-                    (ledger.scope,base.revision))
-        for rev,previous,digest,data in cur:
-            event_blob=bytes(data)
-            total+=len(event_blob)
-            if (rev!=prior.revision+1 or rev>expected.revision or previous!=prior.digest
-                    or not 28<=len(event_blob)<=MAX_EVENT_BYTES+28
-                    or total>MAX_TOTAL_BYTES or sha(event_blob)!=digest):
-                raise LedgerError('suffix chain integrity or bounds failed')
-            try:
-                raw=AESGCM(ledger.key).decrypt(event_blob[:12],event_blob[12:],ledger._aad(rev,previous))
-                event=json.loads(raw)
-                if canonical(event)!=raw: raise LedgerError('noncanonical suffix event')
-                ledger._apply_event(state,event,prior)
-            except Exception as exc:
-                raise LedgerError('suffix authentication/replay failed') from exc
-            prior=Pin(rev,digest)
-        if prior!=expected:
-            raise LedgerError('incomplete authenticated suffix')
-        return _inventory(ledger,expected,state,total)
+    cur.execute('SELECT revision,digest,genesis_tag FROM f63_candidate.head WHERE scope=%s FOR UPDATE',(ledger.scope,))
+    row=cur.fetchone()
+    if (row is None or Pin(row[0],row[1])!=expected
+            or not hmac.compare_digest(row[2],ledger._genesis_tag())):
+        raise LedgerError('exact current head required')
+    cur.execute('SELECT revision,previous,digest,blob FROM f63_candidate.event WHERE scope=%s AND revision>%s ORDER BY revision',
+                (ledger.scope,base.revision))
+    for rev,previous,digest,data in cur:
+        event_blob=bytes(data)
+        total+=len(event_blob)
+        if (rev!=prior.revision+1 or rev>expected.revision or previous!=prior.digest
+                or not 28<=len(event_blob)<=MAX_EVENT_BYTES+28
+                or total>MAX_TOTAL_BYTES or sha(event_blob)!=digest):
+            raise LedgerError('suffix chain integrity or bounds failed')
+        try:
+            raw=AESGCM(ledger.key).decrypt(event_blob[:12],event_blob[12:],ledger._aad(rev,previous))
+            event=json.loads(raw)
+            if canonical(event)!=raw: raise LedgerError('noncanonical suffix event')
+            ledger._apply_event(state,event,prior)
+        except Exception as exc:
+            raise LedgerError('suffix authentication/replay failed') from exc
+        prior=Pin(rev,digest)
+    if prior!=expected:
+        raise LedgerError('incomplete authenticated suffix')
+    return state,total
