@@ -54,6 +54,20 @@ class SegmentedFixtureLedger(ParallelManualLedger):
                           base.digest,sha(blob),signature]),hashlib.sha256).hexdigest()
         self._segment_key=hmac.new(self.key,b'F.7c.3.1 event encryption',hashlib.sha256).digest()
 
+    def _apply_event(self,state,event,previous):
+        if event.get('action')=='renew_segment_owner':
+            if type(previous) is not GlobalPin or event.get('kind')!='checkpoint':
+                raise LedgerError('exact segmented renewal event required')
+            from segment_lease_fixture import apply_renewal
+            return apply_renewal(self,state,event)
+        return super()._apply_event(state,event,previous)
+
+    def renew(self,expected,token,ttl,*,reviewed=False,_fault=None):
+        if reviewed is not True:
+            raise LedgerError('explicit synthetic renewal required')
+        from segment_lease_fixture import renewal_command
+        return self.append(expected,renewal_command(self,expected,token,ttl),_fault=_fault)
+
     def _active_revision(self):
         return self._base.revision
 

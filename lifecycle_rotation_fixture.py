@@ -88,6 +88,17 @@ class LifecycleRotationController:
             raise LedgerError('lifecycle changed or capacity unavailable after rotation')
         return rebuilt
 
+    def renew(self,token,ttl,*,reviewed=False,_rotation_fault=None,_fault=None):
+        # Renew only at a safe boundary. A fresh signed outcome must never
+        # be invalidated by an intervening heartbeat or implicit retry.
+        from segment_lease_fixture import renewal_command
+        def run():
+            cmd=self._prepare(lambda:renewal_command(self.w,self.pin,token,ttl),
+                              _rotation_fault=_rotation_fault)
+            self.pin=self.w.append(self.pin,cmd,_fault=_fault)
+            return self.pin
+        return self._run(reviewed,run)
+
     def _advance_command(self,token):
         with self.w._tx() as cur:
             state,_=self.w._replay(cur,self.pin)

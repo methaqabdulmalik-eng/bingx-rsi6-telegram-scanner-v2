@@ -57,3 +57,4 @@ python3 -m tools.rotation_fixture_tests
 python3 -m tools.segment_history_tests
 python3 -m tools.completion_capacity_tests
 python3 -m tools.lifecycle_rotation_tests
+python3 -m tools.segment_lease_tests
