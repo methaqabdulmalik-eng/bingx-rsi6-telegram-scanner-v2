@@ -48,3 +48,5 @@ python3 -m tools.cold_archive_tests
 python3 -m tools.cold_archive_store_tests
 python3 -m tools.replay_checkpoint_tests
 python3 -m tools.checkpoint_write_tests
+psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postgresql_reclaim_fixture.sql
+python3 -m tools.hot_reclaim_tests
