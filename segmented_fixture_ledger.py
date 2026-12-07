@@ -5,6 +5,7 @@ only a disposable synthetic fork is allowed. No transport authorization,
 automatic rollover, deletion or external witness. Old checkpoint retained.
 """
 from dataclasses import dataclass
+import copy
 import hashlib
 import hmac
 import json
@@ -114,6 +115,7 @@ class SegmentedFixtureLedger(ParallelManualLedger):
             event={**command,'at':at}
             if event.get('kind')!='checkpoint':
                 raise LedgerError('no new owner, reset or lease changes in this fixture')
+            before=copy.deepcopy(state)
             self._apply_event(state,event,expected)
             rev=expected.revision+1
             if rev>GLOBAL_LIMIT or rev-self._active_revision()>SEGMENT_EVENTS:
@@ -121,6 +123,9 @@ class SegmentedFixtureLedger(ParallelManualLedger):
             raw=canonical(event)
             if len(raw)>MAX_EVENT_BYTES or total+len(raw)+28>SEGMENT_BYTES:
                 raise LedgerError('segment byte capacity exhausted')
+            from completion_capacity_fixture import enforce
+            enforce(cur,self,before,event,state,SEGMENT_EVENTS-(rev-self._active_revision()),
+                    SEGMENT_BYTES-total-len(raw)-28)
             nonce=secrets.token_bytes(12)
             blob=nonce+AESGCM(self._segment_key).encrypt(nonce,raw,self._segment_aad(rev,expected.digest))
             pin=GlobalPin(rev,sha(blob))

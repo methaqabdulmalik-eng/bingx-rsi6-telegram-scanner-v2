@@ -20,3 +20,10 @@ GRANT USAGE ON SCHEMA f73_fixture TO f63_adapter;
 GRANT SELECT ON f73_fixture.head,f73_fixture.event TO f63_adapter;
 GRANT INSERT ON f73_fixture.event TO f63_adapter;
 GRANT UPDATE(revision,digest) ON f73_fixture.head TO f63_adapter;
+
+-- Opt-in fixture completion guard; adapter cannot remove or alter it.
+CREATE TABLE f73_fixture.completion_guard (
+    scope text PRIMARY KEY REFERENCES f73_fixture.head(scope)
+);
+REVOKE ALL ON f73_fixture.completion_guard FROM PUBLIC;
+GRANT SELECT ON f73_fixture.completion_guard TO f63_adapter;

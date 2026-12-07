@@ -55,3 +55,4 @@ python3 -m tools.segmented_fixture_tests
 psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postgresql_rotation_fixture.sql
 python3 -m tools.rotation_fixture_tests
 python3 -m tools.segment_history_tests
+python3 -m tools.completion_capacity_tests
