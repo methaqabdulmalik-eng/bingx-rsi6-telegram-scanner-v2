@@ -65,6 +65,7 @@ python3 -m tools.lease_boundary_tests
 python3 -m tools.segment_owner_tests
 python3 -m tools.segment_interruption_tests
 python3 -m tools.retained_rotation_tests
+python3 -m tools.uncertainty_review_tests
 psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postgresql_global_witness_fixture.sql
 python3 -m tools.global_pin_witness_tests
 python3 -m tools.mandatory_witness_tests
