@@ -9,12 +9,18 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 import requests
 from attempt_postgres_ledger import AttemptPostgresLedger, evidence_body
 from attempt_replay import operation_id, OUTCOMES
+from cooldown_attempt_ledger import CooldownAttemptLedger
 from delta_ledger import LedgerError, canonical, sha, integer
 from delivery_state import restore_fields, normalize_records, SESSION_ID
 from operation_identity import episode, alert_text
 
 
 class _EditDeferred(RuntimeError):
+    pass
+
+
+class _CooldownStop(RuntimeError):
+    """Stop this pass before a new intent; no exposure was made."""
     pass
 
 
@@ -46,7 +52,7 @@ class ScriptedTransport:
 class SyntheticAttemptDispatch:
     def __init__(self, ledger, pin, signer, record, transport, *, reviewed=False, synthetic_only=False):
         if (reviewed is not True or synthetic_only is not True
-                or type(ledger) is not AttemptPostgresLedger
+                or type(ledger) not in (AttemptPostgresLedger, CooldownAttemptLedger)
                 or not isinstance(signer,Ed25519PrivateKey)
                 or type(transport) is not ScriptedTransport):
             raise LedgerError('explicit fixture binding required')
@@ -107,6 +113,22 @@ class SyntheticAttemptDispatch:
         s,_=self._state()
         return next(d for d in s.destinations if d.chat==dest)
 
+    def _bot_ready(self):
+        if type(self.ledger) is not CooldownAttemptLedger:
+            return True
+        if self.failed:
+            raise LedgerError('fixture stopped; review required')
+        try:
+            with self.ledger._tx() as cur:
+                raw,_=self.ledger._replay(cur,self.pin)
+                now=self.ledger._now(cur)
+                if raw['owner'] is None or not raw['clock']<=now<raw['expiry']:
+                    raise LedgerError('exact active owner required')
+                return now>=raw.get('bot_retry_at_ms',0)
+        except Exception:
+            self.failed=True
+            raise
+
     def run(self):
         # Import the actual legacy sender, not an alternate formatter.
         import scanner
@@ -119,11 +141,13 @@ class SyntheticAttemptDispatch:
                 raise LedgerError('scanner destination configuration mismatch')
             active=[d for d in order if any(x.chat==d and x.attempt.phase=='pending'
                     and now>=x.attempt.retry_at_ms for x in s.destinations)]
-            if not active:
+            if not active or not self._bot_ready():
                 return self.ledger.inspect(self.pin)
 
             def on_delivery(dest,status,*,message_id=None,retry_after=0):
                 if status=='in_flight':
+                    if not self._bot_ready():
+                        raise _CooldownStop('shared synthetic 429 cooldown')
                     self._event('intent',dest)
                     return
                 a=self._destination(dest).attempt
@@ -176,6 +200,8 @@ class SyntheticAttemptDispatch:
             try:
                 scanner.send_telegram_alert(**self.fields,destinations=active,
                                             on_delivery=on_delivery,api=api)
+            except _CooldownStop:
+                self._state()
             except RuntimeError as exc:
                 if str(exc)!='RSI alert not acknowledged by all destinations':
                     raise
