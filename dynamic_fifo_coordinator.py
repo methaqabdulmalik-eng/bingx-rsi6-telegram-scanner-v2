@@ -8,12 +8,13 @@ import threading
 from delta_ledger import LedgerError
 from dynamic_fifo_ledger import DynamicFifoLedger
 from quarantine_fifo_ledger import QuarantineFifoLedger
+from reviewed_quarantine_ledger import ReviewedQuarantineLedger
 from attempt_dispatch_fixture import SyntheticAttemptDispatch
 
 
 class DynamicFifoCoordinator:
     def __init__(self,ledger,pin,token,*,reviewed=False,synthetic_only=False):
-        if reviewed is not True or synthetic_only is not True or type(ledger) not in (DynamicFifoLedger, QuarantineFifoLedger):
+        if reviewed is not True or synthetic_only is not True or type(ledger) not in (DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger):
             raise LedgerError('explicit isolated coordinator required')
         self.ledger=ledger; self._pin=pin; self.token=token
         self.lock=threading.RLock()
@@ -65,11 +66,24 @@ class DynamicFifoCoordinator:
     def quarantine(self,*,reviewed=False):
         with self.lock:
             self._guard()
-            if reviewed is not True or type(self.ledger) is not QuarantineFifoLedger:
+            if reviewed is not True or type(self.ledger) not in (QuarantineFifoLedger, ReviewedQuarantineLedger):
                 raise LedgerError('explicit quarantine review required')
             if self.active: raise LedgerError('dispatch in progress')
             try:
                 self._pin=self.ledger.quarantine(self._pin,self.token,reviewed=True)
+                return self._pin
+            except BaseException:
+                self.stopped=True
+                raise
+
+    def review_quarantine(self,command,*,reviewed=False):
+        with self.lock:
+            self._guard()
+            if reviewed is not True or type(self.ledger) is not ReviewedQuarantineLedger:
+                raise LedgerError('explicit independent review required')
+            if self.active: raise LedgerError('dispatch in progress')
+            try:
+                self._pin=self.ledger.review(self._pin,command,reviewed=True)
                 return self._pin
             except BaseException:
                 self.stopped=True

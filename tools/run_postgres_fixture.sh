@@ -36,3 +36,4 @@ python3 -m tools.sequential_fifo_tests
 python3 -m tools.zone_fifo_tests
 python3 -m tools.dynamic_fifo_tests
 python3 -m tools.quarantine_fifo_tests
+python3 -m tools.reviewed_quarantine_tests
