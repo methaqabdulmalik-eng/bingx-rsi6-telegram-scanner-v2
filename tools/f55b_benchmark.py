@@ -13,11 +13,12 @@ from state_store import save_checkpoint
 from tools.f5_benchmark import run
 
 
-def fixture_rows(scope, count):
-    if type(count) is not int or not 2 <= count <= 4096 or count % 2:
+def fixture_rows(scope, count, *, offset=0):
+    if (type(count) is not int or not 2 <= count <= 4096 or count % 2
+            or type(offset) is not int or offset<0 or offset%2 or offset+count>16386):
         raise ValueError('Bounded complete pairs required')
     rows = {}
-    for n in range(count // 2):
+    for n in range(offset // 2,(offset+count) // 2):
         mid = 1000000 + n
         ident = dict(kind='alert', key=f'OLD{n:04d}-USDT:1h', episode=f'{n+1:064x}', destination='123')
         op = operation_id(scope, ident)
@@ -40,36 +41,61 @@ def seed_legacy(legacy, path, scope, key, source, count, **kw):
     return store,pin,rows
 
 
-def measure(count, *, cache_history=False, compact_history=False):
+def extend_synthetic_archive(store,pin,count,offset):
+    """Fixture-only injection in a fresh isolated vault; never a production API."""
+    rows=fixture_rows(store.scope,count,offset=offset)
+    with store._tx() as db:
+        old,head=store._read(db)
+        if old!=pin or head['owner'] is not None or head['journal']:
+            raise AssertionError('Fixture requires exact unowned empty journal')
+        head['journal']=rows
+        pin=store._write(db,old,head)
+    pin,n=store.compact(pin,reviewed=True)
+    if n!=count:
+        raise AssertionError('Fixture compaction count mismatch')
+    return pin,rows
+
+
+def measure(count, *, cache_history=False, compact_history=False, compact_active_head=False):
+    if type(count) is not int or count<0 or count>16384 or count%2:
+        raise ValueError('Invalid archive benchmark count')
     legacy=fenced_vault.FencedVault
     evidence={}
     class Factory:
         @classmethod
         def create(cls,path,scope,key,source,**kw):
-            _,pin,rows=seed_legacy(legacy,path,scope,key,source,count,**kw)
-            store=ArchiveFencedVault(path,scope,key,synthetic_only=True,cache_history=cache_history,compact_history=compact_history)
+            initial=min(count,4096)
+            _,pin,rows=seed_legacy(legacy,path,scope,key,source,initial,**kw)
+            store=ArchiveFencedVault(path,scope,key,synthetic_only=True,cache_history=cache_history,compact_history=compact_history,compact_active_head=compact_active_head)
             pin,n=store.compact(pin,reviewed=True,migrate=True)
-            if n!=count or store.archived_evidence(pin)!=rows or store.inspect(pin)[1]['journal']:
+            if n!=initial: raise AssertionError('Initial fixture count mismatch')
+            for offset in range(initial,count,4096):
+                pin,added=extend_synthetic_archive(store,pin,min(4096,count-offset),offset)
+                rows.update(added)
+            if len(rows)!=count or store.archived_evidence(pin)!=rows or store.inspect(pin)[1]['journal']:
                 raise AssertionError('Archive capacity/evidence gate failed')
             evidence.update(store=store,rows=rows)
             return store,pin
     with patch.object(fenced_vault,'FencedVault',Factory if count else legacy):
-        result=run(64,32,20,64,atomic_fifo_completion=True)
+        result=run(64,32,20,64,atomic_fifo_completion=True,compact_head=compact_active_head)
     # run() owns the temporary workspace and has already removed it; verified
     # history on every transaction and the initial pinned evidence gate above.
     result['archived_rows']=count
     result['cache_history']=cache_history
     result['compact_history']=compact_history
+    result['compact_active_head']=compact_active_head
     return result
 
 
 def main():
     logging.disable(logging.CRITICAL)
-    cases=((0,False,False),(128,False,False),(128,True,False),
-           (128,True,True),(4096,True,False),(4096,True,True))
+    cases=((0,False,False,False),(128,False,False,False),
+           (128,True,True,False),(128,True,True,True),
+           (4096,True,True,False),(4096,True,True,True),
+           (8192,True,True,True),(16384,True,True,True))
     for repeat in (1,2):
-        for count,cached,compact in (cases if repeat==1 else reversed(cases)):
-            result=measure(count,cache_history=cached,compact_history=compact)
+        for count,cached,compact,head in (cases if repeat==1 else reversed(cases)):
+            result=measure(count,cache_history=cached,compact_history=compact,compact_active_head=head)
             result['repeat']=repeat
             print('F55B_BENCHMARK '+json.dumps(result,allow_nan=False),flush=True)
 

@@ -14,9 +14,10 @@ from journal_history import History
 
 
 class ArchiveFencedVault(FencedVault):
-    def __init__(self,path,scope,key,*,clock=None,synthetic_only=False,cache_history=False,compact_history=False):
+    def __init__(self,path,scope,key,*,clock=None,synthetic_only=False,cache_history=False,compact_history=False,compact_active_head=False):
         if synthetic_only is not True: raise VaultError('Explicit synthetic-only opt-in required')
-        super().__init__(path,scope,key,clock=clock,compact_head=False)
+        if type(compact_active_head) is not bool: raise VaultError('Invalid active head compression option')
+        super().__init__(path,scope,key,clock=clock,compact_head=compact_active_head)
         self.legacy=FencedVault(path,scope,key,clock=self.clock,compact_head=False)
         if type(cache_history) is not bool: raise VaultError('Invalid history cache option')
         self.cache_history=cache_history

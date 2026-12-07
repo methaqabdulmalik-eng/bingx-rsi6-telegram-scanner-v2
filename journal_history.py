@@ -77,7 +77,7 @@ class History:
 
     def check_index(self, active, index, *, old_active=None):
         ids, targets = index
-        if not isinstance(active,dict) or set(active)&ids:
+        if not isinstance(active,dict) or not ids.isdisjoint(active):
             raise PlanError('Historical identity cannot re-enter active journal')
         for op,row in active.items():
             ident=row.get('identity',{})
@@ -89,7 +89,7 @@ class History:
                 p=row.get('payload',{})
                 if (str(p.get('chat_id')),p.get('message_id')) in targets:
                     raise PlanError('Historical edit target blocked')
-        if old_active is not None and not set(old_active)<=set(active):
+        if old_active is not None and not old_active.keys()<=active.keys():
             raise PlanError('Unexpected removal outside explicit compaction')
 
     def init(self, db):
