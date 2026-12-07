@@ -9,7 +9,7 @@ from tools.dynamic_fifo_tests import TOKEN
 from delta_ledger import LedgerError
 from segmented_fixture_ledger import SegmentedFixtureLedger,GlobalPin
 from database_fence_fixture import enable_fence,fence_view
-from database_activation_fixture import begin_activation,activate
+from database_activation_fixture import begin_activation,activate,resume_activation,reopen_activated,verify_activation_event
 from segment_owner_fixture import owner_view
 from mandatory_witness_fixture import bind
 from segment_history_fixture import audit_history
@@ -145,5 +145,109 @@ class ActivationTests(unittest.TestCase):
             with self.assertRaises(LedgerError): v.confirm(z,b,reviewed=True)
             with self.assertRaises(LedgerError): self.admit(w,p,2)
         self.assertEqual(fence_view(v)['status'],'activating')
+
+    def resume(self,data,v,t,s,old,new,token=NEW,ttl=120000):
+        return resume_activation(data,v,t,s,*self.args(),old,new,token,ttl,reviewed=True)
+
+    def test_resume_lost_gate_reply_exact_command(self):
+        cp,w,p,v,data,t,s,old,new=self.staged()
+        expiry=w.inspect(p)['expiry']; self.stop(old.process)
+        with patch.object(SegmentedFixtureLedger,'_now',return_value=expiry):
+            z,q,cmd=self.begin(data,v,t,s,old,new)
+            f=fence_view(v)
+            self.assertEqual(v.current(),p)
+            self.assertEqual(f['status'],'activating')
+            with self.assertRaisesRegex(LedgerError,'resume command differs'):
+                self.resume(data,v,t,s,old,new,ttl=60000)
+            self.assertEqual(fence_view(v),f)
+            other,r=self.resume(data,v,t,s,old,new)
+            self.assertEqual(owner_view(other,r)['runner_id'],new.runner_id)
+            self.assertEqual(fence_view(v)['epoch'],4)
+            with self.assertRaises(LedgerError): self.resume(data,v,t,s,old,new)
+        self.assertEqual(v.current(),r)
+        self.assertEqual(w.fifo_view(p),other.fifo_view(r))
+
+    def test_resume_denies_stopped_successor(self):
+        cp,w,p,v,data,t,s,old,new=self.staged()
+        expiry=w.inspect(p)['expiry']; self.stop(old.process)
+        with patch.object(SegmentedFixtureLedger,'_now',return_value=expiry):
+            self.begin(data,v,t,s,old,new)
+            self.stop(new.process)
+            with self.assertRaisesRegex(LedgerError,'terminated registered'):
+                self.resume(data,v,t,s,old,new)
+        self.assertEqual(fence_view(v)['status'],'activating')
+        self.assertEqual(v.current(),p)
+
+    def test_resume_refuses_pending_after_rollback(self):
+        cp,w,p,v,data,t,s,old,new=self.staged()
+        expiry=w.inspect(p)['expiry']; self.stop(old.process)
+        def fail(stage,pin):
+            if stage=='before_commit': raise OSError('rollback after prepare')
+        with patch.object(SegmentedFixtureLedger,'_now',return_value=expiry):
+            z,q,cmd=self.begin(data,v,t,s,old,new)
+            with self.assertRaises(OSError): z.append(p,cmd,_fault=fail)
+            evidence=v.evidence()
+            with self.assertRaisesRegex(LedgerError,'confirmed activation predecessor'):
+                self.resume(data,v,t,s,old,new)
+        self.assertEqual(v.evidence(),evidence)
+        self.assertEqual(fence_view(v)['epoch'],3)
+
+    def test_activation_confirmation_rejects_wrong_command_hash(self):
+        cp,w,p,v,data,t,s,old,new=self.staged()
+        expiry=w.inspect(p)['expiry']; self.stop(old.process)
+        def fail(stage,pin):
+            if stage=='after_commit': raise OSError('lost activation reply')
+        with patch.object(SegmentedFixtureLedger,'_now',return_value=expiry):
+            z,q,cmd=self.begin(data,v,t,s,old,new)
+            with self.assertRaises(OSError): z.append(p,cmd,_fault=fail)
+            a,b,c=v.evidence()
+            f=fence_view(v)
+            bad=dict(f,activation=dict(f['activation'],command_sha='0'*64))
+            with z._tx() as cur:
+                with self.assertRaisesRegex(LedgerError,'fingerprint differs'):
+                    verify_activation_event(z,cur,a,b,bad)
+            self.assertEqual(v.confirm(z,b,reviewed=True),b)
+        self.assertEqual(fence_view(v)['epoch'],4)
+
+    def test_activated_database_rotation_reopen_and_continue(self):
+        cp,w,p,v,data,t,s,old,new=self.staged()
+        expiry=w.inspect(p)['expiry']; self.stop(old.process)
+        from rotating_segment_ledger import rotate
+        with patch.object(SegmentedFixtureLedger,'_now',return_value=expiry):
+            z,q=activate(data,v,t,s,*self.args(),old,new,NEW,120000,reviewed=True)
+            r=rotate(z,q,self.reviewer,t.audit_connect,reviewed=True)
+            other=reopen_activated(data,v,t,s,*self.args(),r,rotation=r,reviewed=True)
+            self.assertEqual(z._base,other._base)
+            self.assertEqual(owner_view(other,r)['epoch'],2)
+            end,e=other.admit(r,NEW,'b'*64,observation('C-USDT',50),reviewed=True)
+            self.assertEqual(e,3)
+            self.assertEqual(v.current(),end)
+            with self.assertRaises(LedgerError):
+                reopen_activated(data,v,t,s,*self.args(),r,rotation=r,reviewed=True)
+            with self.assertRaises(LedgerError): self.admit(w,p,2)
+        self.assertEqual(audit_history(other,end,reviewed=True)['rotations'],1)
+        print('F75_ACTIVATION_RESUME_METRICS '+json.dumps(dict(
+              fence_epoch=4,owner_epoch=2,rotations=1,confirmed_revision=end.revision,
+              old_source_fenced=True,authorized_to_send=False)),flush=True)
+
+    def test_activated_rotation_lost_reply_requires_exact_confirmation(self):
+        cp,w,p,v,data,t,s,old,new=self.staged()
+        expiry=w.inspect(p)['expiry']; self.stop(old.process)
+        from rotating_segment_ledger import rotate
+        def lost(stage,pin):
+            if stage=='after_commit': raise OSError('lost rotation reply')
+        with patch.object(SegmentedFixtureLedger,'_now',return_value=expiry):
+            z,q=activate(data,v,t,s,*self.args(),old,new,NEW,120000,reviewed=True)
+            with self.assertRaises(OSError):
+                rotate(z,q,self.reviewer,t.audit_connect,reviewed=True,_fault=lost)
+            a,r,c=v.evidence()
+            self.assertEqual(a,q)
+            with self.assertRaises(LedgerError):
+                reopen_activated(data,v,t,s,*self.args(),r,rotation=r,reviewed=True)
+            other=z._witness_reopen(r)
+            v.confirm(other,r,reviewed=True)
+            final=reopen_activated(data,v,t,s,*self.args(),r,rotation=r,reviewed=True)
+            self.assertEqual(owner_view(final,r)['epoch'],2)
+        self.assertEqual(v.current(),r)
 
 if __name__=='__main__': unittest.main(verbosity=2)

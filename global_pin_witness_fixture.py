@@ -134,6 +134,8 @@ class GlobalPinWitness:
         from database_fence_fixture import db_identity,guard_locked,replace_locked
         with w._tx() as primary:
             state,_=w._replay(primary,new)
+            if config_locked(w,primary)!=config:
+                raise LedgerError('witness configuration changed before confirmation')
             writer=db_identity(primary)
             with self._tx() as cur:
                 a,b,c,tag=self._read(cur)
@@ -142,6 +144,8 @@ class GlobalPinWitness:
                 if fence is not None and fence['status']=='activating':
                     if fence['pin']!=[current.revision,current.digest]:
                         raise LedgerError('activation predecessor changed')
+                    from database_activation_fixture import verify_activation_event
+                    verify_activation_event(w,primary,current,new,fence)
                     replace_locked(self,cur,fence,dict(fence,epoch=4,status='activated'))
                 self._write(cur,new,None,config,tag)
         return new
