@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - recovery/r00.4.1
+      - recovery/f7c1b3-contract
 
 permissions:
   contents: read
