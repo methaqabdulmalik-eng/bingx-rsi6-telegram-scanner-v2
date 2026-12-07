@@ -67,3 +67,4 @@ python3 -m tools.global_pin_witness_tests
 python3 -m tools.mandatory_witness_tests
 psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postgresql_segment_backup_fixture.sql
 python3 -m tools.segmented_backup_tests
+python3 -m tools.segmented_restore_tests
