@@ -7,6 +7,7 @@ on:
       - recovery/f7c1b3-contract
       - recovery/f7c1b3b1-staging
       - recovery/f7c6-integration-candidate
+      - recovery/f7c63-uncertainty-audit
 
 permissions:
   contents: read
