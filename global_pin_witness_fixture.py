@@ -123,6 +123,8 @@ class GlobalPinWitness:
                 raise LedgerError('stale or pending witness')
             from database_fence_fixture import guard_locked
             guard_locked(self,cur,writer,command_sha=command_sha)
+            from automatic_backup_fixture import prepare_guard
+            prepare_guard(self,cur,current)
             self._write(cur,current,new,config,tag)
 
     def confirm(self,w,new,*,reviewed=False):
@@ -147,6 +149,8 @@ class GlobalPinWitness:
                     from database_activation_fixture import verify_activation_event
                     verify_activation_event(w,primary,current,new,fence)
                     replace_locked(self,cur,fence,dict(fence,epoch=4,status='activated'))
+                from automatic_backup_fixture import confirm_guard
+                confirm_guard(w,primary,self,cur,current,new,config)
                 self._write(cur,new,None,config,tag)
         return new
 

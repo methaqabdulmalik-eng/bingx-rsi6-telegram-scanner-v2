@@ -74,31 +74,37 @@ def export_backup(w,p,v,reviewer,key,*,reviewed=False):
         raise LedgerError('explicit independent backup review required')
     if v.verify_current(w,reviewed=True)['pin']!=p: raise LedgerError('exact confirmed backup pin required')
     with w._tx() as cur:
-        audit=_audit_locked(w,cur,p)
-        state,total=w._replay(cur,p)
         config=config_locked(w,cur)
-        if marker(cur,w.scope)!=identity(v) or v.evidence()!=(p,None,config):
-            raise LedgerError('backup witness binding changed')
-        with w._store._directory() as fd:
-            archive=w._store._read(fd,w._store.name(w._reader,w._base))
-        if w._store._verify(w._reader,w._base,archive)!=_inventory(w._reader,w._base,*_open(w._reader,w._base,w._blob,w._signature)):
-            raise LedgerError('backup base mismatch')
-        if len(archive)+len(w._blob)+audit['retained_encrypted_bytes']>MAX_INPUT:
-            raise LedgerError('backup input capacity exceeded')
-        cur.execute('SELECT revision,previous,digest,blob FROM f73_fixture.event WHERE scope=%s ORDER BY revision',(w.scope,))
-        events=[[r,prev,d,_b64(bytes(b))] for r,prev,d,b in cur]
-        cur.execute('SELECT revision,digest,previous_revision,previous_digest,previous_anchor,blob,signature FROM f73_fixture.rotation WHERE scope=%s ORDER BY revision',(w.scope,))
-        rotations=[[r,d,pr,pd,pa,_b64(bytes(b)),s] for r,d,pr,pd,pa,b,s in cur]
-        doc=dict(version=1,scope=w.scope,pin=[p.revision,p.digest],
-                 base=[w._base.revision,w._base.digest],archive=_b64(archive),
-                 checkpoint=_b64(w._blob),checkpoint_signature=w._signature,
-                 guard=_enabled(cur,w.scope),lease_policy=policy(cur,w.scope),
-                 binding=identity(v),config=config,anchor=w._anchor,
-                 events=events,rotations=rotations,state_tag=_state_tag(w,state),
-                 copy_order=_copy_order(state))
+        if v.evidence()!=(p,None,config): raise LedgerError('backup witness binding changed')
+        doc=backup_document_locked(w,cur,p,v,config)
     data=_seal(w.scope,p,doc,reviewer,key)
     if v.evidence()!=(p,None,config): raise LedgerError('witness advanced during export')
     return data
+
+def backup_document_locked(w,cur,p,v,expected_config):
+    audit=_audit_locked(w,cur,p)
+    state,total=w._replay(cur,p)
+    config=config_locked(w,cur)
+    if marker(cur,w.scope)!=identity(v) or config!=expected_config:
+        raise LedgerError('backup witness binding changed')
+    with w._store._directory() as fd:
+        archive=w._store._read(fd,w._store.name(w._reader,w._base))
+    if w._store._verify(w._reader,w._base,archive)!=_inventory(w._reader,w._base,*_open(w._reader,w._base,w._blob,w._signature)):
+        raise LedgerError('backup base mismatch')
+    if len(archive)+len(w._blob)+audit['retained_encrypted_bytes']>MAX_INPUT:
+        raise LedgerError('backup input capacity exceeded')
+    cur.execute('SELECT revision,previous,digest,blob FROM f73_fixture.event WHERE scope=%s ORDER BY revision',(w.scope,))
+    events=[[r,prev,d,_b64(bytes(b))] for r,prev,d,b in cur]
+    cur.execute('SELECT revision,digest,previous_revision,previous_digest,previous_anchor,blob,signature FROM f73_fixture.rotation WHERE scope=%s ORDER BY revision',(w.scope,))
+    rotations=[[r,d,pr,pd,pa,_b64(bytes(b)),s] for r,d,pr,pd,pa,b,s in cur]
+    doc=dict(version=1,scope=w.scope,pin=[p.revision,p.digest],
+             base=[w._base.revision,w._base.digest],archive=_b64(archive),
+             checkpoint=_b64(w._blob),checkpoint_signature=w._signature,
+             guard=_enabled(cur,w.scope),lease_policy=policy(cur,w.scope),
+             binding=identity(v),config=config,anchor=w._anchor,
+             events=events,rotations=rotations,state_tag=_state_tag(w,state),
+             copy_order=_copy_order(state))
+    return doc
 
 def _deny_connection():
     raise LedgerError('offline backup verification cannot connect to primary')
@@ -108,6 +114,13 @@ def verify_backup(data,v,ledger_key,public_key,reviewer_key,key,*,reviewed=False
         raise LedgerError('explicit offline backup review required')
     p,pending,config=v.evidence()
     if pending is not None: raise LedgerError('pending witness blocks backup recovery')
+    result=verify_exact_bundle(data,v,p,config,ledger_key,public_key,reviewer_key,key)
+    if v.evidence()!=(p,None,config): raise LedgerError('witness advanced during recovery')
+    return result
+
+def verify_exact_bundle(data,v,p,config,ledger_key,public_key,reviewer_key,key):
+    """Internal replay against a pin/config already locked by trusted witness.
+    Not a public recovery authorization; pending bundles are not confirmed."""
     try:
         doc=_open_bundle(v.scope,p,data,reviewer_key,key)
         if (set(doc)!={'version','scope','pin','base','archive','checkpoint','checkpoint_signature',
@@ -179,7 +192,6 @@ def verify_backup(data,v,ledger_key,public_key,reviewer_key,key,*,reviewed=False
                 raise LedgerError('backup terminal state mismatch')
             result=dict(**_inventory(w,p,state,active_bytes),rotations=turns,
                         active_events=count,backup_bytes=len(data),primary_connections=0)
-        if v.evidence()!=(p,None,config): raise LedgerError('witness advanced during recovery')
         return result
     except LedgerError: raise
     except Exception as exc: raise LedgerError('sealed backup verification failed') from exc

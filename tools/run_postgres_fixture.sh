@@ -70,3 +70,4 @@ python3 -m tools.segmented_backup_tests
 python3 -m tools.segmented_restore_tests
 python3 -m tools.database_fence_tests
 python3 -m tools.database_activation_tests
+python3 -m tools.automatic_backup_tests
