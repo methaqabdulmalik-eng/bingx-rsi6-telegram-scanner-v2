@@ -302,19 +302,33 @@ class ReceiverIntegrationTests(unittest.TestCase):
 
     def test_duplicate_receiver_start_rejected(self):
         entered=threading.Event(); release=threading.Event()
+        counted=threading.Event()
         s._session_publisher=self.publisher
+        original_add=self.metrics.add
+        def metric(name,*args,**kw):
+            result=original_add(name,*args,**kw)
+            if name=='receiver_worker_started':
+                counted.set()
+            return result
         def api(method,payload=None,**kw):
             if method=='getWebhookInfo': return {'url':''}
-            entered.set(); release.wait(2); return []
+            entered.set(); release.wait(5); return []
         self.api.side_effect=api
-        sup=s.start_telegram_receiver()
-        try:
-            self.assertTrue(entered.wait(1))
-            with self.assertRaises(ReceiverFailure): s.start_telegram_receiver()
-            self.assertEqual(self.counts()['receiver_worker_started'],1)
-        finally:
-            self.stop.set(); release.set(); sup.join(3)
+        with patch.object(self.metrics,'add',side_effect=metric):
+            sup=s.start_telegram_receiver()
+            try:
+                self.assertTrue(entered.wait(3))
+                with self.assertRaises(ReceiverFailure): s.start_telegram_receiver()
+                # Worker entry can precede the supervisor's metric update.
+                # Wait for the actual update, not an arbitrary sleep.
+                self.assertTrue(counted.wait(3))
+                self.assertEqual(self.counts()['receiver_worker_started'],1)
+            finally:
+                self.stop.set(); release.set(); sup.join(5)
         self.assertFalse(sup.is_alive())
+        self.assertEqual(self.counts()['receiver_worker_started'],1)
+        self.assertEqual([c.args[0] for c in self.api.call_args_list],
+                         ['getWebhookInfo','getUpdates'])
 
     def test_main_propagates_fatal_refuses_clean_handoff(self):
         self.api.return_value={'url':'https://example.invalid/fixture'}
