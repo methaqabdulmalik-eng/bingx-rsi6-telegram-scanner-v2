@@ -34,3 +34,4 @@ python3 -m tools.zone_integration_tests
 python3 -m tools.final_integration_tests
 psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postgresql_incremental_fixture.sql
 python3 -m tools.incremental_checkpoint_tests
+python3 -m tools.database_loss_tests
