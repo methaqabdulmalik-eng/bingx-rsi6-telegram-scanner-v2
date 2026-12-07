@@ -18,6 +18,7 @@ from quarantine_fifo_ledger import QuarantineFifoLedger
 from reviewed_quarantine_ledger import ReviewedQuarantineLedger
 from timing_edit_ledger import TimingEditLedger,edit_id
 from manual_admission_ledger import ManualAdmissionLedger
+from manual_copy_ledger import ManualCopyLedger
 from delta_ledger import LedgerError, canonical, sha, integer
 from delivery_state import restore_fields, normalize_records, SESSION_ID
 from operation_identity import episode, alert_text
@@ -68,7 +69,7 @@ class ScriptedTransport:
 class SyntheticAttemptDispatch:
     def __init__(self, ledger, pin, signer, record, transport, *, reviewed=False, synthetic_only=False):
         if (reviewed is not True or synthetic_only is not True
-                or type(ledger) not in (AttemptPostgresLedger, CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger, DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger, ManualAdmissionLedger)
+                or type(ledger) not in (AttemptPostgresLedger, CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger, DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger, ManualAdmissionLedger, ManualCopyLedger)
                 or not isinstance(signer,Ed25519PrivateKey)
                 or type(transport) is not ScriptedTransport):
             raise LedgerError('explicit fixture binding required')
@@ -130,7 +131,7 @@ class SyntheticAttemptDispatch:
         return next(d for d in s.destinations if d.chat==dest)
 
     def _bot_ready(self):
-        if type(self.ledger) not in (CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger, DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger, ManualAdmissionLedger):
+        if type(self.ledger) not in (CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger, DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger, ManualAdmissionLedger, ManualCopyLedger):
             return True
         if self.failed:
             raise LedgerError('fixture stopped; review required')
@@ -159,7 +160,7 @@ class SyntheticAttemptDispatch:
             raise
 
     def _timing_edit(self,dest,payload):
-        if type(self.ledger) not in (TimingEditLedger, ManualAdmissionLedger):
+        if type(self.ledger) not in (TimingEditLedger, ManualAdmissionLedger, ManualCopyLedger):
             self.deferred_edits.append((dest,payload['message_id']))
             raise _EditDeferred('synthetic edit deliberately not performed')
         self._edit_event('intent',dest,payload=payload)
