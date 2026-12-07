@@ -44,3 +44,4 @@ python3 -m tools.manual_confirmation_tests
 python3 -m tools.original_manual_tests
 python3 -m tools.parallel_manual_tests
 python3 -m tools.overlap_stress_tests
+python3 -m tools.cold_archive_tests
