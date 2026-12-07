@@ -156,7 +156,7 @@ class OwnedCheckpointTests(unittest.TestCase):
         p=self.ack(self.expose(self.intent(self.claim())))
         p=self.append(p,'release',reviewed=True)
         r=self.recover(p)
-        self.assertFalse(r['owner_present']); self.assertEqual(r['acknowledged'],['b'*64'])
+        self.assertFalse(r['owner_present']); self.assertEqual(r['acknowledged'], ['b' * 64])
         self.assertFalse(r['authorized_to_send'])
 
 if __name__=='__main__': unittest.main(verbosity=2)
