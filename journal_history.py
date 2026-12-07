@@ -8,6 +8,7 @@ import json
 import secrets
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from journal_compaction_plan import canonical, operation_id, PlanError
+from head_codec import pack, unpack
 
 TABLE = 'f55_history'
 MAX_ROWS = 16384
@@ -19,9 +20,12 @@ def _sha(blob):
 
 
 class History:
-    def __init__(self, scope, key):
+    def __init__(self, scope, key, *, compact=False):
         if not isinstance(scope, str) or not scope or not isinstance(key, bytes) or len(key) != 32:
             raise PlanError('Invalid history binding')
+        if type(compact) is not bool:
+            raise PlanError('Invalid history compression option')
+        self.compact = compact
         self.scope = scope
         self.key = hmac.new(key, b'F.5.5b historical journal v1', hashlib.sha256).digest()
         self._cached_index = None  # one immutable index, never cached payloads
@@ -102,7 +106,9 @@ class History:
         return generation,blob
 
     def _decode(self, generation, blob, count):
-        try: rows=json.loads(AESGCM(self.key).decrypt(blob[:12],blob[12:],self._aad(generation)))
+        try:
+            plaintext=AESGCM(self.key).decrypt(blob[:12],blob[12:],self._aad(generation))
+            rows=json.loads(unpack(plaintext,MAX_BYTES))
         except Exception as exc: raise PlanError('History authentication failed') from exc
         targets=self._validate(rows)
         if len(rows)!=count: raise PlanError('History count mismatch')
@@ -135,7 +141,8 @@ class History:
         plain=canonical(rows)
         if len(plain)>MAX_BYTES: raise PlanError('History byte capacity exceeded')
         nonce=secrets.token_bytes(12)
-        blob=nonce+AESGCM(self.key).encrypt(nonce,plain,self._aad(generation))
+        encoded=pack(plain,MAX_BYTES,compact=self.compact)
+        blob=nonce+AESGCM(self.key).encrypt(nonce,encoded,self._aad(generation))
         if old_ref is None: db.execute(f'INSERT INTO {TABLE} VALUES(1,?,?)',(generation,blob))
         else:
             cur=db.execute(f'UPDATE {TABLE} SET generation=?,blob=? WHERE id=1 AND generation=?',(generation,blob,old_ref['generation']))

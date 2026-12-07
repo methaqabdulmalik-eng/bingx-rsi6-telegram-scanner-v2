@@ -40,14 +40,14 @@ def seed_legacy(legacy, path, scope, key, source, count, **kw):
     return store,pin,rows
 
 
-def measure(count, *, cache_history=False):
+def measure(count, *, cache_history=False, compact_history=False):
     legacy=fenced_vault.FencedVault
     evidence={}
     class Factory:
         @classmethod
         def create(cls,path,scope,key,source,**kw):
             _,pin,rows=seed_legacy(legacy,path,scope,key,source,count,**kw)
-            store=ArchiveFencedVault(path,scope,key,synthetic_only=True,cache_history=cache_history)
+            store=ArchiveFencedVault(path,scope,key,synthetic_only=True,cache_history=cache_history,compact_history=compact_history)
             pin,n=store.compact(pin,reviewed=True,migrate=True)
             if n!=count or store.archived_evidence(pin)!=rows or store.inspect(pin)[1]['journal']:
                 raise AssertionError('Archive capacity/evidence gate failed')
@@ -59,19 +59,19 @@ def measure(count, *, cache_history=False):
     # history on every transaction and the initial pinned evidence gate above.
     result['archived_rows']=count
     result['cache_history']=cache_history
+    result['compact_history']=compact_history
     return result
 
 
 def main():
     logging.disable(logging.CRITICAL)
+    cases=((0,False,False),(128,False,False),(128,True,False),
+           (128,True,True),(4096,True,False),(4096,True,True))
     for repeat in (1,2):
-        modes=(False,True) if repeat==1 else (True,False)
-        for count in (0,128,4096):
-            # Large unoptimized history is intentionally excluded: bound CI runtime.
-            for cached in ((False,) if count==0 else modes if count==128 else (True,)):
-                result=measure(count,cache_history=cached)
-                result['repeat']=repeat
-                print('F55B_BENCHMARK '+json.dumps(result,allow_nan=False),flush=True)
+        for count,cached,compact in (cases if repeat==1 else reversed(cases)):
+            result=measure(count,cache_history=cached,compact_history=compact)
+            result['repeat']=repeat
+            print('F55B_BENCHMARK '+json.dumps(result,allow_nan=False),flush=True)
 
 
 if __name__=='__main__': main()

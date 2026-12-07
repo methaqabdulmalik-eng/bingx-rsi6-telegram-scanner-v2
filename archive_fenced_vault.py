@@ -14,13 +14,14 @@ from journal_history import History
 
 
 class ArchiveFencedVault(FencedVault):
-    def __init__(self,path,scope,key,*,clock=None,synthetic_only=False,cache_history=False):
+    def __init__(self,path,scope,key,*,clock=None,synthetic_only=False,cache_history=False,compact_history=False):
         if synthetic_only is not True: raise VaultError('Explicit synthetic-only opt-in required')
         super().__init__(path,scope,key,clock=clock,compact_head=False)
         self.legacy=FencedVault(path,scope,key,clock=self.clock,compact_head=False)
         if type(cache_history) is not bool: raise VaultError('Invalid history cache option')
         self.cache_history=cache_history
-        self.history=History(scope,self.key)
+        if type(compact_history) is not bool: raise VaultError('Invalid history compression option')
+        self.history=History(scope,self.key,compact=compact_history)
 
     def _aad(self,rev):
         # Old readers cannot authenticate the new head, even if they ignore fields.
