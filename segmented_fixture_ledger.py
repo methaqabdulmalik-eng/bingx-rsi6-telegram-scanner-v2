@@ -1,0 +1,145 @@
+"""F.7c.3.1 isolated segmented continuation, not a live migration.
+
+New SQL namespace and monotonic global pins. The old source is NOT fenced;
+only a disposable synthetic fork is allowed. No transport authorization,
+automatic rollover, deletion or external witness. Old checkpoint retained.
+"""
+from dataclasses import dataclass
+import hashlib
+import hmac
+import json
+import secrets
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from parallel_manual_ledger import ParallelManualLedger
+from cold_archive import _inventory
+from cold_archive_store import ColdArchiveStore
+from replay_checkpoint import _open,_copy_order
+from delta_ledger import Pin,LedgerError,canonical,sha,integer,hex64,MAX_EVENTS,MAX_TOTAL_BYTES,MAX_EVENT_BYTES,MAX_TTL_MS
+
+GLOBAL_LIMIT=2**63-1
+SEGMENT_EVENTS=MAX_EVENTS
+SEGMENT_BYTES=MAX_TOTAL_BYTES
+
+@dataclass(frozen=True)
+class GlobalPin:
+    revision:int
+    digest:str
+    def __post_init__(self):
+        if not integer(self.revision,1,GLOBAL_LIMIT) or not hex64(self.digest):
+            raise LedgerError('invalid global pin')
+
+class SegmentedFixtureLedger(ParallelManualLedger):
+    def __init__(self,connect,scope,key,public_key,reviewer_key,*,base,store,
+                 blob,signature,reviewed=False,synthetic_only=False):
+        if (reviewed is not True or synthetic_only is not True
+                or not isinstance(base,Pin) or not base.revision
+                or not scope.startswith('fixture/') or type(store) is not ColdArchiveStore):
+            raise LedgerError('explicit synthetic segment binding required')
+        super().__init__(connect,scope,key,public_key,reviewer_key,synthetic_only=True)
+        self._reader=ParallelManualLedger(connect,scope,key,public_key,reviewer_key,synthetic_only=True)
+        self._base=base
+        self._store=store
+        self._blob=blob
+        self._signature=signature
+        archived=store.load(self._reader,base,reviewed=True)
+        state,total=_open(self._reader,base,blob,signature)
+        if archived!=_inventory(self._reader,base,state,total):
+            raise LedgerError('base archive differs from checkpoint')
+        if (archived['unresolved'] or archived['pending_alerts']
+                or any(r['status'] not in ('acknowledged','failed')
+                       for r in state['manual_state']['manual']['records'].values())):
+            raise LedgerError('quiescent base required')
+        self._anchor=hmac.new(self.key,canonical(['F.7c.3.1 anchor',scope,base.revision,
+                          base.digest,sha(blob),signature]),hashlib.sha256).hexdigest()
+        self._segment_key=hmac.new(self.key,b'F.7c.3.1 event encryption',hashlib.sha256).digest()
+
+    def _segment_aad(self,rev,previous):
+        return canonical(['F.7c.3.1 event',self.scope,self._anchor,rev,previous])
+
+    def bootstrap(self,admin_connect):
+        """Explicit isolated fork. Does not authorize or fence source."""
+        if not callable(admin_connect): raise LedgerError('fixture admin required')
+        with self._reader._tx(admin_connect) as cur:
+            full,total=self._reader._replay(cur,self._base)
+            restored,size=_open(self._reader,self._base,self._blob,self._signature)
+            if (full!=restored or total!=size or _copy_order(full)!=_copy_order(restored)):
+                raise LedgerError('base full replay differs')
+            cur.execute('INSERT INTO f73_fixture.head(scope,revision,digest,anchor) VALUES(%s,%s,%s,%s)',
+                        (self.scope,self._base.revision,self._base.digest,self._anchor))
+        return GlobalPin(self._base.revision,self._base.digest)
+
+    def _replay(self,cur,expected):
+        if type(expected) is not GlobalPin or expected.revision<self._base.revision:
+            raise LedgerError('exact external global pin required')
+        cur.execute('SELECT revision,digest,anchor FROM f73_fixture.head WHERE scope=%s FOR UPDATE',(self.scope,))
+        row=cur.fetchone()
+        if (row is None or GlobalPin(row[0],row[1])!=expected
+                or not hmac.compare_digest(row[2],self._anchor)):
+            raise LedgerError('global head or anchor mismatch')
+        state,_=_open(self._reader,self._base,self._blob,self._signature)
+        prior=GlobalPin(self._base.revision,self._base.digest)
+        total=0
+        cur.execute('SELECT revision,previous,digest,blob FROM f73_fixture.event WHERE scope=%s ORDER BY revision',(self.scope,))
+        for rev,previous,digest,data in cur:
+            blob=bytes(data)
+            total+=len(blob)
+            if (rev!=prior.revision+1 or rev>expected.revision or previous!=prior.digest
+                    or rev-self._base.revision>SEGMENT_EVENTS
+                    or not 28<=len(blob)<=MAX_EVENT_BYTES+28 or total>SEGMENT_BYTES
+                    or sha(blob)!=digest):
+                raise LedgerError('segment chain integrity or capacity failed')
+            try:
+                raw=AESGCM(self._segment_key).decrypt(blob[:12],blob[12:],self._segment_aad(rev,previous))
+                event=json.loads(raw)
+                if canonical(event)!=raw: raise LedgerError('noncanonical event')
+                self._apply_event(state,event,prior)
+            except Exception as exc:
+                raise LedgerError('segment authentication/replay failed') from exc
+            prior=GlobalPin(rev,digest)
+        if prior!=expected: raise LedgerError('incomplete segment')
+        return state,total
+
+    def _append_atomic(self,expected,command,*,_fault=None,_extra=None):
+        if _extra is not None or type(command) is not dict or 'at' in command:
+            raise LedgerError('exact provider-clock command required')
+        try: command=json.loads(canonical(command))
+        except Exception as exc: raise LedgerError('invalid command') from exc
+        with self._tx() as cur:
+            state,total=self._replay(cur,expected)
+            at=self._now(cur)
+            previous_expiry=state['expiry']
+            event={**command,'at':at}
+            if event.get('kind')!='checkpoint':
+                raise LedgerError('no new owner, reset or lease changes in this fixture')
+            self._apply_event(state,event,expected)
+            rev=expected.revision+1
+            if rev>GLOBAL_LIMIT or rev-self._base.revision>SEGMENT_EVENTS:
+                raise LedgerError('segment event capacity exhausted')
+            raw=canonical(event)
+            if len(raw)>MAX_EVENT_BYTES or total+len(raw)+28>SEGMENT_BYTES:
+                raise LedgerError('segment byte capacity exhausted')
+            nonce=secrets.token_bytes(12)
+            blob=nonce+AESGCM(self._segment_key).encrypt(nonce,raw,self._segment_aad(rev,expected.digest))
+            pin=GlobalPin(rev,sha(blob))
+            cur.execute('INSERT INTO f73_fixture.event(scope,revision,previous,digest,blob) VALUES(%s,%s,%s,%s,%s)',
+                        (self.scope,rev,expected.digest,pin.digest,blob))
+            cur.execute('UPDATE f73_fixture.head SET revision=%s,digest=%s WHERE scope=%s AND revision=%s AND digest=%s',
+                        (rev,pin.digest,self.scope,expected.revision,expected.digest))
+            if cur.rowcount!=1: raise LedgerError('CAS not confirmed')
+            now=self._now(cur)
+            if not integer(now,at,GLOBAL_LIMIT-MAX_TTL_MS) or now>=previous_expiry:
+                raise LedgerError('clock or lease changed before commit')
+            if _fault is not None: _fault('before_commit',pin)
+        if _fault is not None: _fault('after_commit',pin)
+        return pin
+
+    def segment_view(self,expected):
+        with self._tx() as cur:
+            state,total=self._replay(cur,expected)
+            return dict(global_revision=expected.revision,base_revision=self._base.revision,
+                        active_events=expected.revision-self._base.revision,
+                        active_ciphertext_bytes=total,
+                        event_slots_remaining=SEGMENT_EVENTS-(expected.revision-self._base.revision),
+                        event_bytes_remaining=SEGMENT_BYTES-total,
+                        archived_receipts=len(state.get('history',{})),
+                        authorized_to_send=False)
