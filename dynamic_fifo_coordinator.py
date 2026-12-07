@@ -10,12 +10,13 @@ from dynamic_fifo_ledger import DynamicFifoLedger
 from quarantine_fifo_ledger import QuarantineFifoLedger
 from reviewed_quarantine_ledger import ReviewedQuarantineLedger
 from timing_edit_ledger import TimingEditLedger
+from manual_admission_ledger import ManualAdmissionLedger
 from attempt_dispatch_fixture import SyntheticAttemptDispatch
 
 
 class DynamicFifoCoordinator:
     def __init__(self,ledger,pin,token,*,reviewed=False,synthetic_only=False):
-        if reviewed is not True or synthetic_only is not True or type(ledger) not in (DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger):
+        if reviewed is not True or synthetic_only is not True or type(ledger) not in (DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger, ManualAdmissionLedger):
             raise LedgerError('explicit isolated coordinator required')
         self.ledger=ledger; self._pin=pin; self.token=token
         self.lock=threading.RLock()
@@ -67,7 +68,7 @@ class DynamicFifoCoordinator:
     def quarantine(self,*,reviewed=False):
         with self.lock:
             self._guard()
-            if reviewed is not True or type(self.ledger) not in (QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger):
+            if reviewed is not True or type(self.ledger) not in (QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger, ManualAdmissionLedger):
                 raise LedgerError('explicit quarantine review required')
             if self.active: raise LedgerError('dispatch in progress')
             try:
@@ -80,12 +81,25 @@ class DynamicFifoCoordinator:
     def review_quarantine(self,command,*,reviewed=False):
         with self.lock:
             self._guard()
-            if reviewed is not True or type(self.ledger) not in (ReviewedQuarantineLedger, TimingEditLedger):
+            if reviewed is not True or type(self.ledger) not in (ReviewedQuarantineLedger, TimingEditLedger, ManualAdmissionLedger):
                 raise LedgerError('explicit independent review required')
             if self.active: raise LedgerError('dispatch in progress')
             try:
                 self._pin=self.ledger.review(self._pin,command,reviewed=True)
                 return self._pin
+            except BaseException:
+                self.stopped=True
+                raise
+
+    def ingest_manual(self,signer,updates,*,reviewed=False,_fault=None):
+        with self.lock:
+            self._guard()
+            if reviewed is not True or type(self.ledger) is not ManualAdmissionLedger:
+                raise LedgerError('explicit isolated receiver review required')
+            try:
+                self._pin,offset=self.ledger.ingest_manual(self._pin,self.token,signer,updates,
+                                                           reviewed=True,_fault=_fault)
+                return offset
             except BaseException:
                 self.stopped=True
                 raise
