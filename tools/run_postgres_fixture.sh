@@ -18,3 +18,4 @@ python3 -c 'import socket; assert all(n=="lo" for _,n in socket.if_nameindex())'
 python3 -m tools.postgres_tests
 psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postgresql_checkpoint_fixture.sql
 python3 -m tools.postgres_checkpoint_tests
+python3 -m tools.owned_checkpoint_tests

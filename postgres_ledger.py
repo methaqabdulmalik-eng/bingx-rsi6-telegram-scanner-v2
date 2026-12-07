@@ -92,6 +92,10 @@ class PostgresLedger:
             return {**state,'owner':state['owner'] is not None}
 
     def append(self,expected,command,*,_fault=None):
+        return self._append_atomic(expected,command,_fault=_fault)
+
+    def _append_atomic(self,expected,command,*,_fault=None,_extra=None):
+        """Trusted subclass extension, same transaction, before final clock check."""
         if not isinstance(command,dict) or 'at' in command: raise LedgerError('provider clock only')
         try: command=json.loads(canonical(command))
         except Exception as exc: raise LedgerError('invalid command') from exc
@@ -114,6 +118,7 @@ class PostgresLedger:
             cur.execute('UPDATE f63_candidate.head SET revision=%s,digest=%s WHERE scope=%s AND revision=%s AND digest=%s',
                         (rev,pin.digest,self.scope,expected.revision,expected.digest))
             if cur.rowcount!=1: raise LedgerError('CAS not confirmed')
+            if _extra is not None: _extra(cur,expected,pin)
             now=self._now(cur)
             if not integer(now,at,2**63-1-MAX_TTL_MS): raise LedgerError('clock regressed')
             kind=event['kind']
