@@ -55,6 +55,11 @@ class SegmentedFixtureLedger(ParallelManualLedger):
         self._segment_key=hmac.new(self.key,b'F.7c.3.1 event encryption',hashlib.sha256).digest()
 
     def _apply_event(self,state,event,previous):
+        if event.get('action') in ('register_segment_owner','replace_segment_owner'):
+            if type(previous) is not GlobalPin or event.get('kind')!='checkpoint':
+                raise LedgerError('exact segmented ownership event required')
+            from segment_owner_fixture import apply_owner_event
+            return apply_owner_event(self,state,event,previous)
         if event.get('action')=='renew_segment_owner':
             if type(previous) is not GlobalPin or event.get('kind')!='checkpoint':
                 raise LedgerError('exact segmented renewal event required')
@@ -152,7 +157,12 @@ class SegmentedFixtureLedger(ParallelManualLedger):
                         (rev,pin.digest,self.scope,expected.revision,expected.digest))
             if cur.rowcount!=1: raise LedgerError('CAS not confirmed')
             now=self._now(cur)
-            if not integer(now,at,GLOBAL_LIMIT-MAX_TTL_MS) or now>=previous_expiry:
+            if not integer(now,at,GLOBAL_LIMIT-MAX_TTL_MS):
+                raise LedgerError('clock changed before commit')
+            if event.get('action')=='replace_segment_owner':
+                if now<previous_expiry or now>=state['expiry']:
+                    raise LedgerError('replacement lease changed before commit')
+            elif now>=previous_expiry:
                 raise LedgerError('clock or lease changed before commit')
             enforce_margin(previous_expiry,now,margin)
             if _fault is not None: _fault('before_commit',pin)
