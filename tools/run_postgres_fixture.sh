@@ -42,3 +42,4 @@ python3 -m tools.manual_admission_tests
 python3 -m tools.manual_copy_tests
 python3 -m tools.manual_confirmation_tests
 python3 -m tools.original_manual_tests
+python3 -m tools.parallel_manual_tests

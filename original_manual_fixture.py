@@ -11,6 +11,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
 from manual_publisher import ManualPublisher
 from manual_confirmation_ledger import ManualConfirmationLedger,confirmation_payload
+from parallel_manual_ledger import ParallelManualLedger
 from manual_copy_fixture import ManualScript
 from attempt_postgres_ledger import evidence_body
 from delta_ledger import LedgerError
@@ -116,6 +117,8 @@ class _PinnedRun:
                     raise LedgerError('original publisher copy payload mismatch')
                 self.c._pin=self.c.ledger.append(self.c.pin,dict(self.common,phase='expose'))
                 self.stage='exposed'
+                if type(self.c.ledger) is ParallelManualLedger:
+                    self.c.manual_exposed=True
             # No lock held across the finite scripted response.
             out=self.script.take(method,payload)
             with self.c.lock:
@@ -146,21 +149,25 @@ class _PinnedRun:
         return replies[0] if method=='copyMessage' else replies
 
 def run_original_manual(c,signer,script,*,reviewed=False):
-    if (reviewed is not True or type(c.ledger) is not ManualConfirmationLedger
+    from parallel_manual_coordinator import ParallelCoordinator
+    parallel=type(c.ledger) is ParallelManualLedger
+    if (reviewed is not True or type(c.ledger) not in (ManualConfirmationLedger, ParallelManualLedger)
+            or (parallel and type(c) is not ParallelCoordinator)
             or type(script) is not ManualScript or not isinstance(signer,Ed25519PrivateKey)
             or signer.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)!=
                c.ledger.public_key.public_bytes(Encoding.Raw,PublicFormat.Raw)):
         raise LedgerError('explicit isolated original publisher required')
     with c.lock:
         c._guard()
-        if c.active: raise LedgerError('dispatch already active')
+        if c.active or (parallel and c.manual_running): raise LedgerError('dispatch already active')
         item=c.ledger.next_copy(c.pin,c.token)
         if item is None: return False
         with c.ledger._tx() as cur:
             raw,_=c.ledger._replay(cur,c.pin)
             initial=copy.deepcopy(raw['manual_state'])
             now=c.ledger._now(cur)
-        c.active=True
+        if parallel: c._begin_manual()
+        else: c.active=True
     try:
         m=initial['manual']
         cp=_PinnedRun(c,signer,script,item,initial,now)
@@ -176,4 +183,6 @@ def run_original_manual(c,signer,script,*,reviewed=False):
         with c.lock: c.stopped=True
         raise
     finally:
-        with c.lock: c.active=False
+        with c.lock:
+            if parallel: c._end_manual()
+            else: c.active=False

@@ -47,12 +47,15 @@ class ManualConfirmationLedger(ManualCopyLedger):
             raise LedgerError('invalid fixture signature')
         key.verify(bytes.fromhex(sig),body(self.scope,previous,event))
 
+    def _manual_blocks_alert(self,state):
+        return bool(state.get('manual_active') or state.get('confirmation_active'))
+
     def _apply_event(self,state,event,previous):
         if event.get('kind')!='checkpoint':
             return super()._apply_event(state,event,previous)
         action=event.get('action')
         if action=='attempt':
-            if event.get('event_kind') in ('intent','expose') and (state.get('manual_active') or state.get('confirmation_active')):
+            if event.get('event_kind') in ('intent','expose') and self._manual_blocks_alert(state):
                 raise LedgerError('interrupted manual operation requires review')
             if (event.get('event_kind')=='ack' and event.get('destination')==state['chats']['owner']
                     and event.get('message_id') in self._confirmation_targets(state)):
