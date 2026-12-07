@@ -5,6 +5,7 @@ on:
     branches:
       - recovery/r00.4.1
       - recovery/f7c1b3-contract
+      - recovery/f7c1b3b1-staging
 
 permissions:
   contents: read
