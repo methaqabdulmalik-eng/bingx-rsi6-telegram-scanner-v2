@@ -58,10 +58,12 @@ class CapacityTests(unittest.TestCase):
     def test_alert_budget_blocks_activation_without_room(self):
         cp,w,p=self.guarded()
         p,_=self.admit(w,p,1,observation('B-USDT'))
+        before=(w.fifo_view(p),w.inspect(p),w.segment_view(p),budget_view(w,p))
+        self.assertIsNotNone(before[0]['settled'])
         with patch('segmented_fixture_ledger.SEGMENT_EVENTS',31):
             with self.assertRaisesRegex(LedgerError,'reserved completion capacity'):
                 w.advance(p,TOKEN,reviewed=True)
-        self.assertIsNone(w.fifo_view(p)['bound_head'])
+        self.assertEqual((w.fifo_view(p),w.inspect(p),w.segment_view(p),budget_view(w,p)),before)
 
     def test_reserved_alert_capacity_cannot_be_spent_on_admission(self):
         cp,w,p=self.guarded(); p=self.active(w,p)
@@ -118,11 +120,13 @@ class CapacityTests(unittest.TestCase):
     def test_byte_reserve_and_no_mutation(self):
         cp,w,p=self.guarded()
         p,_=self.admit(w,p,1,observation('B-USDT'))
-        used=w.segment_view(p)['active_ciphertext_bytes']
+        before=(w.fifo_view(p),w.inspect(p),w.segment_view(p),budget_view(w,p))
+        used=before[2]['active_ciphertext_bytes']
+        self.assertIsNotNone(before[0]['settled'])
         with patch('segmented_fixture_ledger.SEGMENT_BYTES',used+31*UNIT):
             with self.assertRaisesRegex(LedgerError,'reserved completion capacity'):
                 w.advance(p,TOKEN,reviewed=True)
-        self.assertIsNone(w.fifo_view(p)['bound_head'])
+        self.assertEqual((w.fifo_view(p),w.inspect(p),w.segment_view(p),budget_view(w,p)),before)
 
     def test_guard_persists_across_rotation_and_adapter_cannot_remove(self):
         cp,w,p=self.guarded(); p,_=self.admit(w,p,1)
@@ -146,5 +150,26 @@ class CapacityTests(unittest.TestCase):
         self.assertEqual(b['alert_events'],31)
         self.assertEqual(b['manual_events'],5)
         self.assertEqual(b['reserved_events'],36)
+
+    def test_two_destination_receipts_with_tight_reserved_capacity(self):
+        cp,w,p=self.guarded(); p=self.active(w,p)
+        before=budget_view(w,p)
+        used=p.revision-cp[0].revision
+        # Initial bound includes all four attempts per destination and
+        # optional edits; allow two additional slots for intent/cancel slack.
+        with patch('segmented_fixture_ledger.SEGMENT_EVENTS',used+before['reserved_events']+2):
+            for chat,mid in ((P,501),(V,502)):
+                p=self.attempt(w,p,'intent',chat)
+                p=self.attempt(w,p,'expose',chat)
+                p=self.attempt(w,p,'ack',chat,message_id=mid)
+            self.assertTrue(w.inspect(p)['initial_acks_complete'])
+            p=w.settle(p,TOKEN,reviewed=True)
+            self.assertEqual(budget_view(w,p)['reserved_events'],0)
+            receipts=w.fifo_view(p)['history']['2']['receipts']
+            self.assertEqual(receipts[P]['message_id'],501)
+            self.assertEqual(receipts[V]['message_id'],502)
+        q=self.segment(cp)
+        self.assertEqual(q.fifo_view(p),w.fifo_view(p))
+        self.assertTrue(budget_view(q,p)['enabled'])
 
 if __name__=='__main__': unittest.main(verbosity=2)
