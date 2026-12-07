@@ -5,6 +5,7 @@ on:
       - recovery/r00.4.1
       - recovery/f7c1b3-contract
       - recovery/f7c1b3b1-staging
+      - recovery/f7c6-integration-candidate
 permissions:
   contents: read
 jobs:
