@@ -16,6 +16,7 @@ from completion_capacity_fixture import obligations,_enabled,UNIT
 from delta_ledger import LedgerError,canonical,sha,hex64,MAX_EVENT_BYTES
 from signal_outbox import validate_snapshot,validate_outbox
 from delivery_state import SESSION_ID
+from lease_boundary_fixture import boundary,LeaseDeferred
 
 class LifecycleRotationController:
     def __init__(self,w,expected,reviewer,admin_connect,reopen,*,reviewed=False):
@@ -39,6 +40,10 @@ class LifecycleRotationController:
         with self._lock:
             if self.stopped: raise LedgerError('controller stopped; exact reviewed reopen required')
             try: return fn()
+            except LeaseDeferred:
+                # Deterministic precommit denial: keep controller usable for
+                # existing receipt/cancel, never auto-repeat the refused work.
+                raise
             except BaseException:
                 self.stopped=True
                 raise
@@ -99,6 +104,12 @@ class LifecycleRotationController:
             return self.pin
         return self._run(reviewed,run)
 
+    def tick(self,token,*,reviewed=False,_fault=None,_rotation_fault=None):
+        def run():
+            status=boundary(self,token,tick=True,_fault=_fault,_rotation_fault=_rotation_fault)
+            return self.pin,status
+        return self._run(reviewed,run)
+
     def _advance_command(self,token):
         with self.w._tx() as cur:
             state,_=self.w._replay(cur,self.pin)
@@ -110,6 +121,7 @@ class LifecycleRotationController:
 
     def advance(self,token,*,reviewed=False,_rotation_fault=None,_fault=None):
         def run():
+            boundary(self,token)
             cmd=self._prepare(lambda:self._advance_command(token),activation=True,
                               _rotation_fault=_rotation_fault)
             if cmd is None: return None
@@ -125,6 +137,7 @@ class LifecycleRotationController:
     def start_manual(self,token,*,confirmation=False,reviewed=False,
                      _rotation_fault=None,_fault=None):
         def run():
+            boundary(self,token)
             cmd=self._prepare(lambda:self._manual_intent(token,confirmation),
                               _rotation_fault=_rotation_fault)
             if cmd is None: return None
@@ -170,6 +183,11 @@ class LifecycleRotationController:
                                       'manual_interruption','settle_fifo','quarantine_head','review_quarantine')
                     or (action in ('manual_copy','manual_confirmation') and command.get('phase')=='intent')):
                 raise LedgerError('new lifecycle must use guarded entry point')
+            if ((action=='attempt' and command.get('event_kind')=='intent')
+                    or (action=='timing_edit' and command.get('phase')=='intent')):
+                if 'signature' in command or 'at' in command:
+                    raise LedgerError('unsigned new intent required')
+                boundary(self,command.get('token'))
             self.pin=self.w.append(self.pin,command,_fault=_fault)
             return self.pin
         return self._run(reviewed,run)

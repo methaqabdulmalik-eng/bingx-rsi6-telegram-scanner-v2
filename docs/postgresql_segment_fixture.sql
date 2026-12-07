@@ -27,3 +27,13 @@ CREATE TABLE f73_fixture.completion_guard (
 );
 REVOKE ALL ON f73_fixture.completion_guard FROM PUBLIC;
 GRANT SELECT ON f73_fixture.completion_guard TO f63_adapter;
+
+-- Opt-in reviewed timing policy, synthetic scope only.
+CREATE TABLE f73_fixture.lease_policy (
+    scope text PRIMARY KEY REFERENCES f73_fixture.head(scope),
+    ttl bigint NOT NULL CHECK(ttl BETWEEN 1000 AND 3600000),
+    renew_before bigint NOT NULL CHECK(renew_before>=1000 AND renew_before<ttl),
+    exposure_min bigint NOT NULL CHECK(exposure_min>=1000 AND exposure_min<=renew_before)
+);
+REVOKE ALL ON f73_fixture.lease_policy FROM PUBLIC;
+GRANT SELECT ON f73_fixture.lease_policy TO f63_adapter;

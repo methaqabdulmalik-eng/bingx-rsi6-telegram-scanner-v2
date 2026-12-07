@@ -129,8 +129,11 @@ class SegmentedFixtureLedger(ParallelManualLedger):
             event={**command,'at':at}
             if event.get('kind')!='checkpoint':
                 raise LedgerError('no new owner, reset or lease changes in this fixture')
+            from lease_boundary_fixture import policy,event_margin,enforce_margin
+            margin=event_margin(event,policy(cur,self.scope))
             before=copy.deepcopy(state)
             self._apply_event(state,event,expected)
+            enforce_margin(previous_expiry,at,margin)
             rev=expected.revision+1
             if rev>GLOBAL_LIMIT or rev-self._active_revision()>SEGMENT_EVENTS:
                 raise LedgerError('segment event capacity exhausted')
@@ -151,6 +154,7 @@ class SegmentedFixtureLedger(ParallelManualLedger):
             now=self._now(cur)
             if not integer(now,at,GLOBAL_LIMIT-MAX_TTL_MS) or now>=previous_expiry:
                 raise LedgerError('clock or lease changed before commit')
+            enforce_margin(previous_expiry,now,margin)
             if _fault is not None: _fault('before_commit',pin)
         if _fault is not None: _fault('after_commit',pin)
         return pin
