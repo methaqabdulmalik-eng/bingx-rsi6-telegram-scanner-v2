@@ -55,11 +55,13 @@ def _publisher(raw,now):
     return ManualPublisher('fixture',m['owner'],m['channel'],lambda *a:None,RuntimeError,
                            clock=lambda:now,checkpoint=cp)
 
-def _ingest_plan(raw,updates,now):
+def _ingest_plan(raw,updates,now,*,record_offset=False):
     if not finite(now) or _sanitize(updates)!=updates:
         raise LedgerError('invalid sanitized ingestion')
     pub=_publisher(raw,now)
-    pub.ingest(updates,record_offset=False)
+    if record_offset and len({u['update_id'] for u in updates})!=len(updates):
+        raise LedgerError('duplicate update identifiers')
+    pub.ingest(updates,record_offset=record_offset)
     return pub.state
 
 def _intent_plan(raw,identity,payload,method,now):
@@ -79,6 +81,7 @@ def _intent_plan(raw,identity,payload,method,now):
     return state
 
 class ManualIntegrationLedger(IndependentDeliveryLedger):
+    record_offset=False
     def __init__(self,connect,scope,key,supervisor_key,*,synthetic_only=False):
         super().__init__(connect,scope,key,supervisor_key,synthetic_only=synthetic_only)
         self.key=hmac.new(self.key,b'F.7c.1b.3b manual publishing',hashlib.sha256).digest()
@@ -120,7 +123,7 @@ class ManualIntegrationLedger(IndependentDeliveryLedger):
             state,_=PostgresLedger._replay(self,cur,new.ledger); journal=self._journal(cur,state)
             if kind=='manual_ingest':
                 if cmd['stamp']>self._now(cur)/1000+1: raise LedgerError('future ingestion clock')
-                result=_ingest_plan(raw,cmd['updates'],cmd['stamp'])
+                result=_ingest_plan(raw,cmd['updates'],cmd['stamp'],record_offset=self.record_offset)
                 change=canonical(result)!=canonical(raw)
                 if not change: raise LedgerError('no-op ingestion not journaled')
             elif kind=='intent':
@@ -184,7 +187,7 @@ class SyntheticManualRuntime:
             if canonical(raw)==canonical(candidate): return
             if self._ingest is not None:
                 updates,stamp=self._ingest
-                if canonical(_ingest_plan(raw,updates,stamp))!=canonical(candidate):
+                if canonical(_ingest_plan(raw,updates,stamp,record_offset=self.cp.ledger.record_offset))!=canonical(candidate):
                     raise LedgerError('manual ingestion mismatch')
                 self._commit('manual_ingest',candidate,updates=updates,stamp=stamp)
                 return
@@ -208,7 +211,7 @@ class SyntheticManualRuntime:
                 # Use one exact timestamp for all album members.
                 original=self.publisher.clock
                 self.publisher.clock=lambda:stamp
-                try: return self.publisher.ingest(sanitized,record_offset=False)
+                try: return self.publisher.ingest(sanitized,record_offset=self.cp.ledger.record_offset)
                 finally: self.publisher.clock=original
             except Exception:
                 self.cp._fail(); raise
