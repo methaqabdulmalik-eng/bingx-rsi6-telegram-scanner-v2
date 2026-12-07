@@ -138,9 +138,56 @@ class LifecycleTests(unittest.TestCase):
         from completion_capacity_fixture import enable_guard
         enable_guard(w,p,admin,reviewed=True)
         c=self.controller(cp,w,p)
-        c.admit(TOKEN,'a'*64,observation('B-USDT'),reviewed=True)
+        sid=format(9001,'064x')
+        snap=observation('B-USDT')
+        self.assertNotIn(sid,w.fifo_view(p)['submissions'])
+        q,e=c.admit(TOKEN,sid,snap,reviewed=True)
+        self.assertEqual(e,2)
+        self.assertGreater(q.revision,p.revision)
+        before=w.fifo_view(q)
         with self.assertRaisesRegex(LedgerError,'exact current'):
             c.append(p,dict(kind='checkpoint',action='settle_fifo'),reviewed=True)
         self.assertTrue(c.stopped)
+        self.assertEqual(w.fifo_view(q),before)
+
+    def test_historical_submission_collision_never_mutates_or_rotates(self):
+        cp,w,p=self.guarded()
+        c=self.controller(cp,w,p)
+        sid='a'*64
+        before=w.fifo_view(p)
+        self.assertIn(sid,before['submissions'])
+        with self.assertRaisesRegex(LedgerError,'submission ID payload mismatch'):
+            c.admit(TOKEN,sid,observation('B-USDT'),reviewed=True)
+        self.assertTrue(c.stopped)
+        self.assertEqual(c.pin,p)
+        self.assertEqual(w.fifo_view(p),before)
+        self.assertEqual(audit_history(w,p,reviewed=True)['rotations'],0)
+
+    def test_signed_receipt_cannot_be_rebound_to_new_pin(self):
+        cp,w,p=self.guarded()
+        p,_=self.admit(w,p,1,observation('B-USDT'))
+        c=self.controller(cp,w,p)
+        c.advance(TOKEN,reviewed=True)
+        self.attempt(c,'intent',P)
+        self.attempt(c,'expose',P)
+        old_pin=c.pin
+        with c.w._tx() as cur:
+            state=c.w._replay(cur,old_pin)[0]['attempt_state']
+        d=next(x for x in state.destinations if x.chat==P)
+        cmd=dict(kind='checkpoint',action='attempt',epoch=1,token=TOKEN,
+                 event_kind='ack',destination=P,generation=d.generation,
+                 operation=operation_id(state,d,d.generation),payload_sha=d.payload_sha,
+                 message_id=501,evidence=sha(b'fixture'))
+        cmd['signature']=self.signer.sign(evidence_body(self.scope,old_pin,cmd)).hex()
+        self.attempt(c,'intent',V)
+        current=c.pin
+        before=c.w.inspect(current)
+        with self.assertRaises(LedgerError):
+            c.append(current,cmd,reviewed=True)
+        self.assertTrue(c.stopped)
+        self.assertEqual(c.pin,current)
+        self.assertEqual(c.w.inspect(current),before)
+        self.assertEqual(next(x for x in before['destinations'] if x['chat']==P)['attempt']['phase'],'exposed')
+        self.assertEqual(audit_history(c.w,current,reviewed=True)['rotations'],0)
 
 if __name__=='__main__': unittest.main(verbosity=2)
