@@ -6,7 +6,8 @@ from tools import segment_interruption_tests as baseline
 from tools.admission_tests import observation
 from tools.dynamic_fifo_tests import TOKEN,P,V
 from tools.manual_admission_tests import update
-from delta_ledger import LedgerError
+from delta_ledger import LedgerError,canonical,sha
+from reviewed_quarantine_ledger import review_body
 from retained_rotation_fixture import enable_retained_rotation
 from completion_capacity_fixture import budget_view
 from segment_history_fixture import audit_history
@@ -129,5 +130,48 @@ class RetainedTests(unittest.TestCase):
         r=self.turn(w,q); z=self.reopen(cp,r)
         self.assertEqual(budget_view(z,r)['recovery_events'],1)
         self.assertEqual(audit_history(z,r,reviewed=True)['rotations'],1)
+
+    def test_held_document_exact_json_roundtrip_and_multiple_rotations(self):
+        cp,w,p,at,new=self.held()
+        before=w.fifo_view(p)
+        root=before['held']['2']
+        self.assertIs(type(root['attempt']['destinations']),list)
+        self.assertEqual(json.loads(canonical(root)),root)
+        with w._tx() as cur:
+            state,total=w._replay(cur,p)
+        from replay_checkpoint import _serialized,_restore,_copy_order
+        restored=_restore(json.loads(canonical(_serialized(state))))
+        self.assertEqual(restored,state)
+        self.assertEqual(_copy_order(restored),_copy_order(state))
+        r=self.turn(w,p); z=self.reopen(cp,r)
+        with patch.object(z,'_now',return_value=at+2):
+            q,_=z.admit(r,NEW,'b'*64,observation('B-USDT'),reviewed=True)
+            q=z.advance(q,NEW,reviewed=True)
+        r2=self.turn(z,q); v=self.reopen(cp,r2)
+        self.assertEqual(v.fifo_view(r2)['held']['2'],root)
+        self.assertEqual(v.fifo_view(r2)['held']['3']['reason'],'pair_quarantined')
+        self.assertEqual(audit_history(v,r2,reviewed=True)['rotations'],2)
+
+    def test_review_after_rotation_keeps_original_quarantine_evidence(self):
+        cp,w,p,at,new=self.held()
+        before=w.fifo_view(p)['held']
+        rows_sha=sha(canonical(before))
+        r=self.turn(w,p); z=self.reopen(cp,r)
+        self.assertEqual(sha(canonical(z.fifo_view(r)['held'])),rows_sha)
+        root=before['2']
+        receipts={d['chat']:dict(operation=d['operation'],
+                  message_id=d['attempt']['message_id'] or 777,evidence='e'*64)
+                  for d in root['attempt']['destinations']}
+        cmd=dict(kind='checkpoint',action='review_quarantine',epoch=2,token=NEW,
+                 root_id=2,rows_sha=rows_sha,receipts=receipts)
+        cmd['signature']=self.reviewer.sign(review_body(self.scope,r,cmd)).hex()
+        with patch.object(z,'_now',return_value=at+2):
+            q=z.review(r,cmd,reviewed=True)
+        view=z.fifo_view(q)
+        self.assertEqual(view['held'],before)
+        self.assertEqual(view['blocked'],{})
+        self.assertEqual(view['history']['2']['receipts'][P]['message_id'],777)
+        self.assertEqual(view['history']['2']['receipts'][V]['message_id'],502)
+        self.assertEqual(audit_history(z,q,reviewed=True)['rotations'],1)
 
 if __name__=='__main__': unittest.main(verbosity=2)

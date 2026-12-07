@@ -6,6 +6,7 @@ from dataclasses import asdict
 import copy
 import hashlib
 import hmac
+import json
 from dynamic_fifo_ledger import DynamicFifoLedger
 from delta_ledger import LedgerError,canonical,sha,integer
 from signal_outbox import validate_outbox,MAX_ID
@@ -29,10 +30,13 @@ class QuarantineFifoLedger(DynamicFifoLedger):
         if (len(held)>=MAX_HELD or ident in held or ident in state['history']
                 or ident in state['observations']):
             raise LedgerError('quarantine capacity exhausted or duplicate head; not moved')
+        # Frozen evidence is a JSON document, not a live State dataclass.
+        # Normalize tuple destinations to lists at creation; canonical bytes
+        # and existing review hashes are unchanged by this representation.
         row=dict(entry=copy.deepcopy(entry),key=key,reason=reason,
                  head_sha=sha(canonical(entry)),prior_revision=previous.revision,
                  prior_digest=previous.digest,at=event['at'],
-                 attempt=asdict(attempt) if attempt is not None else None,
+                 attempt=json.loads(canonical(asdict(attempt))) if attempt is not None else None,
                  record=copy.deepcopy(state['bound_head']['record']) if attempt is not None else None)
         held[ident]=row
         state['blocked'].setdefault(key.casefold(),ident)
