@@ -10,6 +10,7 @@ import requests
 from attempt_postgres_ledger import AttemptPostgresLedger, evidence_body
 from attempt_replay import operation_id, OUTCOMES
 from cooldown_attempt_ledger import CooldownAttemptLedger
+from fifo_attempt_ledger import FifoAttemptLedger
 from delta_ledger import LedgerError, canonical, sha, integer
 from delivery_state import restore_fields, normalize_records, SESSION_ID
 from operation_identity import episode, alert_text
@@ -52,7 +53,7 @@ class ScriptedTransport:
 class SyntheticAttemptDispatch:
     def __init__(self, ledger, pin, signer, record, transport, *, reviewed=False, synthetic_only=False):
         if (reviewed is not True or synthetic_only is not True
-                or type(ledger) not in (AttemptPostgresLedger, CooldownAttemptLedger)
+                or type(ledger) not in (AttemptPostgresLedger, CooldownAttemptLedger, FifoAttemptLedger)
                 or not isinstance(signer,Ed25519PrivateKey)
                 or type(transport) is not ScriptedTransport):
             raise LedgerError('explicit fixture binding required')
@@ -114,7 +115,7 @@ class SyntheticAttemptDispatch:
         return next(d for d in s.destinations if d.chat==dest)
 
     def _bot_ready(self):
-        if type(self.ledger) is not CooldownAttemptLedger:
+        if type(self.ledger) not in (CooldownAttemptLedger, FifoAttemptLedger):
             return True
         if self.failed:
             raise LedgerError('fixture stopped; review required')
