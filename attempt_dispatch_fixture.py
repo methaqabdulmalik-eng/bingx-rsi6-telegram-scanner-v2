@@ -13,6 +13,7 @@ from cooldown_attempt_ledger import CooldownAttemptLedger
 from fifo_attempt_ledger import FifoAttemptLedger
 from sequential_fifo_ledger import SequentialFifoLedger
 from zone_fifo_ledger import ZoneFifoLedger
+from dynamic_fifo_ledger import DynamicFifoLedger
 from delta_ledger import LedgerError, canonical, sha, integer
 from delivery_state import restore_fields, normalize_records, SESSION_ID
 from operation_identity import episode, alert_text
@@ -55,7 +56,7 @@ class ScriptedTransport:
 class SyntheticAttemptDispatch:
     def __init__(self, ledger, pin, signer, record, transport, *, reviewed=False, synthetic_only=False):
         if (reviewed is not True or synthetic_only is not True
-                or type(ledger) not in (AttemptPostgresLedger, CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger)
+                or type(ledger) not in (AttemptPostgresLedger, CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger, DynamicFifoLedger)
                 or not isinstance(signer,Ed25519PrivateKey)
                 or type(transport) is not ScriptedTransport):
             raise LedgerError('explicit fixture binding required')
@@ -117,7 +118,7 @@ class SyntheticAttemptDispatch:
         return next(d for d in s.destinations if d.chat==dest)
 
     def _bot_ready(self):
-        if type(self.ledger) not in (CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger):
+        if type(self.ledger) not in (CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger, DynamicFifoLedger):
             return True
         if self.failed:
             raise LedgerError('fixture stopped; review required')
@@ -132,6 +133,9 @@ class SyntheticAttemptDispatch:
             self.failed=True
             raise
 
+    def _inspect(self):
+        return self.ledger.inspect(self.pin)
+
     def run(self):
         # Import the actual legacy sender, not an alternate formatter.
         import scanner
@@ -145,7 +149,7 @@ class SyntheticAttemptDispatch:
             active=[d for d in order if any(x.chat==d and x.attempt.phase=='pending'
                     and now>=x.attempt.retry_at_ms for x in s.destinations)]
             if not active or not self._bot_ready():
-                return self.ledger.inspect(self.pin)
+                return self._inspect()
 
             def on_delivery(dest,status,*,message_id=None,retry_after=0):
                 if status=='in_flight':
@@ -210,7 +214,7 @@ class SyntheticAttemptDispatch:
                     raise
                 self._state()  # Never swallow a storage or ownership failure.
             self._state()
-            return self.ledger.inspect(self.pin)
+            return self._inspect()
         except Exception:
             self.failed=True
             raise

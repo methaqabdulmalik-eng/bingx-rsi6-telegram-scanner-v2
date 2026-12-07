@@ -34,3 +34,4 @@ python3 -m tools.cooldown_attempt_tests
 python3 -m tools.fifo_attempt_tests
 python3 -m tools.sequential_fifo_tests
 python3 -m tools.zone_fifo_tests
+python3 -m tools.dynamic_fifo_tests

@@ -1,0 +1,125 @@
+"""Single-process shared exact-pin coordinator for synthetic admission/dispatch.
+
+Serialize authenticated DB transitions, never hold coordinator lock across
+the scripted transport. All workers must use this coordinator. Any write or
+ambiguous storage failure stops the fixture; no automatic pin refresh.
+"""
+import threading
+from delta_ledger import LedgerError
+from dynamic_fifo_ledger import DynamicFifoLedger
+from attempt_dispatch_fixture import SyntheticAttemptDispatch
+
+
+class DynamicFifoCoordinator:
+    def __init__(self,ledger,pin,token,*,reviewed=False,synthetic_only=False):
+        if reviewed is not True or synthetic_only is not True or type(ledger) is not DynamicFifoLedger:
+            raise LedgerError('explicit isolated coordinator required')
+        self.ledger=ledger; self._pin=pin; self.token=token
+        self.lock=threading.RLock()
+        self.stopped=False; self.active=False
+        ledger.fifo_view(pin)
+
+    @property
+    def pin(self):
+        with self.lock:
+            return self._pin
+
+    def _guard(self):
+        if self.stopped:
+            raise LedgerError('coordinator requires explicit review')
+
+    def admit(self,submission_id,snapshot,*,_fault=None):
+        with self.lock:
+            self._guard()
+            try:
+                self._pin,eid=self.ledger.admit(self._pin,self.token,submission_id,snapshot,
+                                                reviewed=True,_fault=_fault)
+                return eid
+            except BaseException:
+                self.stopped=True
+                raise
+
+    def advance(self):
+        with self.lock:
+            self._guard()
+            if self.active: raise LedgerError('dispatch in progress')
+            try:
+                self._pin=self.ledger.advance(self._pin,self.token,reviewed=True)
+                return self._pin
+            except BaseException:
+                self.stopped=True
+                raise
+
+    def settle(self):
+        with self.lock:
+            self._guard()
+            if self.active: raise LedgerError('dispatch in progress')
+            try:
+                self._pin=self.ledger.settle(self._pin,self.token,reviewed=True)
+                return self._pin
+            except BaseException:
+                self.stopped=True
+                raise
+
+    def dispatch(self,signer,transport):
+        with self.lock:
+            self._guard()
+            if self.active: raise LedgerError('dispatch in progress')
+            record=self.ledger.fifo_view(self._pin)['bound_head']
+            if not record: raise LedgerError('no active head')
+            return CoordinatedDispatch(self,signer,record['record'],transport)
+
+
+class CoordinatedDispatch(SyntheticAttemptDispatch):
+    def __init__(self,coordinator,signer,record,transport):
+        self.coordinator=coordinator
+        super().__init__(coordinator.ledger,coordinator.pin,signer,record,transport,
+                         reviewed=True,synthetic_only=True)
+
+    @property
+    def pin(self):
+        return self.coordinator.pin
+
+    @pin.setter
+    def pin(self,value):
+        # Constructor and authenticated transition path run under shared lock.
+        with self.coordinator.lock:
+            self.coordinator._pin=value
+
+    def _state(self):
+        with self.coordinator.lock:
+            self.coordinator._guard()
+            return super()._state()
+
+    def _bot_ready(self):
+        with self.coordinator.lock:
+            self.coordinator._guard()
+            return super()._bot_ready()
+
+    def _inspect(self):
+        with self.coordinator.lock:
+            self.coordinator._guard()
+            return super()._inspect()
+
+    def _event(self,*args,**kwargs):
+        with self.coordinator.lock:
+            self.coordinator._guard()
+            try:
+                return super()._event(*args,**kwargs)
+            except BaseException:
+                self.coordinator.stopped=True
+                raise
+
+    def run(self):
+        c=self.coordinator
+        with c.lock:
+            c._guard()
+            if c.active: raise LedgerError('another dispatch in progress')
+            c.active=True
+        try:
+            return super().run()
+        except BaseException:
+            with c.lock: c.stopped=True
+            raise
+        finally:
+            with c.lock: c.active=False
