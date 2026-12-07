@@ -3,10 +3,13 @@ Not wired into scanner main; never use on production state. Independent pins and
 trusted host remain prerequisites. No automatic migration, takeover or rollback.
 """
 import base64
+from contextlib import contextmanager
+import hashlib
 import tempfile
+from types import MappingProxyType
 from pathlib import Path
 from disaster_recovery import Receipt, VaultError
-from fenced_vault import FencedVault, _anchors, _verified_checkpoints
+from fenced_vault import FencedVault, MAX_HEAD, _anchors, _verified_checkpoints
 from session_state import restore, NAMES
 from journal_archive import _validate
 from journal_compaction_plan import build_plan, PlanError
@@ -14,13 +17,17 @@ from journal_history import History
 
 
 class ArchiveFencedVault(FencedVault):
-    def __init__(self,path,scope,key,*,clock=None,synthetic_only=False,cache_history=False,compact_history=False,compact_active_head=False):
+    def __init__(self,path,scope,key,*,clock=None,synthetic_only=False,cache_history=False,compact_history=False,compact_active_head=False, reuse_tx_evidence=False):
         if synthetic_only is not True: raise VaultError('Explicit synthetic-only opt-in required')
         if type(compact_active_head) is not bool: raise VaultError('Invalid active head compression option')
         super().__init__(path,scope,key,clock=clock,compact_head=compact_active_head)
         self.legacy=FencedVault(path,scope,key,clock=self.clock,compact_head=False)
         if type(cache_history) is not bool: raise VaultError('Invalid history cache option')
         self.cache_history=cache_history
+        if type(reuse_tx_evidence) is not bool or (reuse_tx_evidence and not cache_history):
+            raise VaultError('Transaction reuse requires verified history index')
+        self.reuse_tx_evidence=reuse_tx_evidence
+        self._tx_evidence={}
         if type(compact_history) is not bool: raise VaultError('Invalid history compression option')
         self.history=History(scope,self.key,compact=compact_history)
 
@@ -45,13 +52,53 @@ class ArchiveFencedVault(FencedVault):
             self.history.check_active(head['journal'],index)
         return pin,head,index
 
+    @contextmanager
+    def _tx(self):
+        with super()._tx() as db:
+            if self.reuse_tx_evidence:
+                self._tx_evidence[db]=None
+            try:
+                yield db
+            finally:
+                self._tx_evidence.pop(db,None)
+
     def _read(self,db):
         try:
             pin,head,_=self._verified_head(db)
+            if db in self._tx_evidence:
+                # Save immutable metadata, never the mutable returned head.
+                self._tx_evidence[db]=(pin,MappingProxyType(dict(head['history'])),
+                    MappingProxyType(dict.fromkeys(head['journal'])))
             return pin,head
-        except Exception as exc: raise VaultError('Archive head verification failed') from exc
+        except Exception as exc:
+            if db in self._tx_evidence: self._tx_evidence[db]=None
+            raise VaultError('Archive head verification failed') from exc
+
+    def _recheck_write(self,db,receipt,head,cached):
+        pin,ref,old_ids=cached
+        if not db.in_transaction or pin!=receipt or ref!=head.get('history'):
+            raise VaultError('Unexpected archive reference change')
+        # Re-read actual ciphertext, not just SQLite metadata. Its digest must
+        # match the previously authenticated receipt in this exact transaction.
+        rows=db.execute('SELECT revision,sha,blob FROM fenced_head').fetchall()
+        if len(rows)!=1: raise VaultError('Missing or ambiguous head')
+        rev,sha,blob=rows[0]
+        if (Receipt(rev,sha)!=pin or not isinstance(blob,bytes)
+                or not 28<=len(blob)<=MAX_HEAD+28
+                or hashlib.sha256(blob).hexdigest()!=pin.sha256):
+            raise VaultError('Head digest mismatch')
+        # Full archive ciphertext SHA check, even if the index is warm.
+        index=self.history.index(db,dict(ref))
+        self.history.check_index(head['journal'],index,old_active=old_ids)
 
     def _write(self,db,receipt,head,*,valid_until=None):
+        cached=self._tx_evidence.get(db)
+        if db in self._tx_evidence: self._tx_evidence[db]=None
+        if cached is not None:
+            try:
+                self._recheck_write(db,receipt,head,cached)
+            except Exception as exc: raise VaultError('Transaction evidence verification failed') from exc
+            return super()._write(db,receipt,head,valid_until=valid_until)
         try: actual,old,evidence=self._verified_head(db)
         except Exception as exc: raise VaultError('Archive head verification failed') from exc
         if actual!=receipt or old['history']!=head.get('history'):

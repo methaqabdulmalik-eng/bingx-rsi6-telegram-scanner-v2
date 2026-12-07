@@ -56,7 +56,7 @@ def extend_synthetic_archive(store,pin,count,offset):
     return pin,rows
 
 
-def measure(count, *, cache_history=False, compact_history=False, compact_active_head=False):
+def measure(count, *, cache_history=False, compact_history=False, compact_active_head=False, reuse_tx_evidence=False):
     if type(count) is not int or count<0 or count>16384 or count%2:
         raise ValueError('Invalid archive benchmark count')
     legacy=fenced_vault.FencedVault
@@ -66,7 +66,7 @@ def measure(count, *, cache_history=False, compact_history=False, compact_active
         def create(cls,path,scope,key,source,**kw):
             initial=min(count,4096)
             _,pin,rows=seed_legacy(legacy,path,scope,key,source,initial,**kw)
-            store=ArchiveFencedVault(path,scope,key,synthetic_only=True,cache_history=cache_history,compact_history=compact_history,compact_active_head=compact_active_head)
+            store=ArchiveFencedVault(path,scope,key,synthetic_only=True,cache_history=cache_history,compact_history=compact_history,compact_active_head=compact_active_head,reuse_tx_evidence=reuse_tx_evidence)
             pin,n=store.compact(pin,reviewed=True,migrate=True)
             if n!=initial: raise AssertionError('Initial fixture count mismatch')
             for offset in range(initial,count,4096):
@@ -84,18 +84,20 @@ def measure(count, *, cache_history=False, compact_history=False, compact_active
     result['cache_history']=cache_history
     result['compact_history']=compact_history
     result['compact_active_head']=compact_active_head
+    result['reuse_tx_evidence']=reuse_tx_evidence
     return result
 
 
 def main():
     logging.disable(logging.CRITICAL)
-    cases=((0,False,False,False),(128,False,False,False),
-           (128,True,True,False),(128,True,True,True),
-           (4096,True,True,False),(4096,True,True,True),
-           (8192,True,True,True),(16384,True,True,True))
+    cases=((0,False,False,False,False),(128,False,False,False,False),
+           (128,True,True,False,False),(128,True,True,False,True),
+           (4096,True,True,False,False),(4096,True,True,False,True),
+           (8192,True,True,False,False),(8192,True,True,False,True),
+           (16384,True,True,False,False),(16384,True,True,False,True))
     for repeat in (1,2):
-        for count,cached,compact,head in (cases if repeat==1 else reversed(cases)):
-            result=measure(count,cache_history=cached,compact_history=compact,compact_active_head=head)
+        for count,cached,compact,head,reuse in (cases if repeat==1 else reversed(cases)):
+            result=measure(count,cache_history=cached,compact_history=compact,compact_active_head=head,reuse_tx_evidence=reuse)
             result['repeat']=repeat
             print('F55B_BENCHMARK '+json.dumps(result,allow_nan=False),flush=True)
 
