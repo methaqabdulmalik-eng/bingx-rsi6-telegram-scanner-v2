@@ -84,6 +84,9 @@ class SettlementLedger(AlertDispatchLedger):
         state['clock']=event['at']
         return state
 
+    def _verify_historical_alert(self,cps,subset):
+        _verify(self.scope,cps,subset)
+
     def _verify_snapshot(self,cur,expected,state,journal):
         actual,blob=self.checkpoint._latest(cur)
         if actual is None or actual.ledger!=expected:
@@ -100,7 +103,7 @@ class SettlementLedger(AlertDispatchLedger):
             if retired.intersection(subset):
                 raise LedgerError('overlapping historical settlements')
             cps={n:old[n][1] for n in NAMES[::2]}
-            _verify(self.scope,cps,subset)
+            self._verify_historical_alert(cps,subset)
             eid,ops,_=self._plan(cps[NAMES[0]],cps[NAMES[2]],subset)
             if str(eid)!=entry_id or ops!=item['operations']:
                 raise LedgerError('historical settlement proof mismatch')
