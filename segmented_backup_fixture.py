@@ -123,6 +123,15 @@ def verify_exact_bundle(data,v,p,config,ledger_key,public_key,reviewer_key,key):
     Not a public recovery authorization; pending bundles are not confirmed."""
     try:
         doc=_open_bundle(v.scope,p,data,reviewer_key,key)
+        return verify_document(doc,v,p,config,ledger_key,public_key,reviewer_key,len(data))
+    except LedgerError: raise
+    except Exception as exc: raise LedgerError('sealed backup verification failed') from exc
+
+def verify_document(doc,v,p,config,ledger_key,public_key,reviewer_key,encoded_size):
+    """Internal authenticated document replay; caller verifies envelope first."""
+    try:
+        if len(canonical(doc))>MAX_BUNDLE-128:
+            raise LedgerError('reconstructed backup size exceeded')
         if (set(doc)!={'version','scope','pin','base','archive','checkpoint','checkpoint_signature',
                        'guard','lease_policy','binding','config','anchor','events','rotations','state_tag','copy_order'}
                 or type(doc['version']) is not int or doc['version']!=1 or doc['scope']!=v.scope
@@ -191,7 +200,7 @@ def verify_exact_bundle(data,v,p,config,ledger_key,public_key,reviewer_key,key):
                     or _copy_order(state)!=doc['copy_order']):
                 raise LedgerError('backup terminal state mismatch')
             result=dict(**_inventory(w,p,state,active_bytes),rotations=turns,
-                        active_events=count,backup_bytes=len(data),primary_connections=0)
+                        active_events=count,backup_bytes=encoded_size,primary_connections=0)
         return result
     except LedgerError: raise
     except Exception as exc: raise LedgerError('sealed backup verification failed') from exc

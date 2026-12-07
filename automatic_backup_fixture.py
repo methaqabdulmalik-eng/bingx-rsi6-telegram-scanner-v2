@@ -15,29 +15,32 @@ from global_pin_witness_fixture import GlobalPinWitness,config_locked
 def _pub(k): return k.public_bytes(Encoding.Raw,PublicFormat.Raw).hex()
 
 class BackupBinding:
-    def __init__(self,store,ledger_key,public_key,reviewer,key,*,synthetic_only=False):
-        if (synthetic_only is not True or type(store) is not BackupStore
+    def __init__(self,store,ledger_key,public_key,reviewer,key,*,synthetic_only=False,incremental=False):
+        if (synthetic_only is not True or type(incremental) is not bool or type(store) is not BackupStore
                 or type(ledger_key) is not bytes or len(ledger_key)!=32
                 or type(key) is not bytes or len(key)!=32 or key==ledger_key
                 or not isinstance(reviewer,Ed25519PrivateKey)):
             raise LedgerError('explicit separate automatic backup binding required')
         self.store=store; self.ledger_key=ledger_key; self.public_key=public_key
-        self.reviewer=reviewer; self.key=key
+        self.reviewer=reviewer; self.key=key; self.incremental=incremental
 
     def tag(self,v):
         if self.store.v is not v: raise LedgerError('exact backup witness instance required')
-        return v._tag(canonical(['F75 automatic backup v1',sha(self.ledger_key),
+        return v._tag(canonical(['F75 incremental backup v1' if self.incremental else 'F75 automatic backup v1',sha(self.ledger_key),
                      _pub(self.public_key),_pub(self.reviewer.public_key()),sha(self.key)]))
 
     def verify(self,data,v,p,config):
         return verify_exact_bundle(data,v,p,config,self.ledger_key,self.public_key,
                                    self.reviewer.public_key(),self.key)
 
-    def save_locked(self,w,primary,v,p,config):
+    def save_locked(self,w,primary,v,p,config,*,witness_cur=None,predecessor=None):
         if (_pub(w.reviewer_key)!=_pub(self.reviewer.public_key())
                 or self.store.connect is w.connect):
             raise LedgerError('automatic backup key or connection mismatch')
         doc=backup_document_locked(w,primary,p,v,config)
+        if self.incremental:
+            from incremental_backup_fixture import save_incremental
+            return save_incremental(self,v,witness_cur,p,config,doc,predecessor)
         # Existing exact bytes may have survived a lost reply. Never replace.
         with self.store._tx() as cur:
             cur.execute('SELECT pin FROM f75_backup.bundle WHERE scope=%s AND revision=%s',
@@ -102,7 +105,7 @@ def enroll_backup(w,p,v,b,*,reviewed=False):
             if (current,pending,c)!=(p,None,config) or required_locked(v,cur) is not None:
                 raise LedgerError('fresh automatic backup policy required')
             guard_locked(v,cur,writer)
-            digest,size=b.save_locked(w,primary,v,p,config)
+            digest,size=(b.save_locked(w,primary,v,p,config,witness_cur=cur) if b.incremental else b.save_locked(w,primary,v,p,config))
             cur.execute('INSERT INTO f75_witness.backup_required(scope,binding) VALUES(%s,%s)',
                         (v.scope,b.tag(v)))
             record_locked(v,cur,p,digest,size)
@@ -117,26 +120,35 @@ def bind_backup(v,b,*,reviewed=False):
         row=cur.fetchone()
         if row is None or not hmac.compare_digest(row[0],b.tag(v)):
             raise LedgerError('automatic backup binding mismatch')
-        digest,size=manifest_locked(v,cur,p)
-        with b.store._tx() as bc: data=b.store._read(bc,p)
-        if (sha(data),len(data))!=(digest,size):
-            raise LedgerError('automatic backup manifest mismatch')
-        b.verify(data,v,p,config)
+        if b.incremental:
+            from incremental_backup_fixture import read_chain
+            read_chain(b,v,cur,p,config)
+        else:
+            digest,size=manifest_locked(v,cur,p)
+            with b.store._tx() as bc: data=b.store._read(bc,p)
+            if (sha(data),len(data))!=(digest,size):
+                raise LedgerError('automatic backup manifest mismatch')
+            b.verify(data,v,p,config)
     v._backup_binding=b
 
 def prepare_guard(v,cur,p):
     b=required_locked(v,cur)
     if b is not None:
-        digest,size=manifest_locked(v,cur,p)
-        with b.store._tx() as bc: data=b.store._read(bc,p)
-        if (sha(data),len(data))!=(digest,size):
-            raise LedgerError('automatic backup manifest mismatch')
+        if b.incremental:
+            from incremental_backup_fixture import read_chain
+            _,_,config,_=v._read(cur)
+            read_chain(b,v,cur,p,config)
+        else:
+            digest,size=manifest_locked(v,cur,p)
+            with b.store._tx() as bc: data=b.store._read(bc,p)
+            if (sha(data),len(data))!=(digest,size):
+                raise LedgerError('automatic backup manifest mismatch')
 
 def confirm_guard(w,primary,v,cur,old,new,config):
     b=required_locked(v,cur)
     if b is not None:
         manifest_locked(v,cur,old)
-        digest,size=b.save_locked(w,primary,v,new,config)
+        digest,size=(b.save_locked(w,primary,v,new,config,witness_cur=cur,predecessor=old) if b.incremental else b.save_locked(w,primary,v,new,config))
         record_locked(v,cur,new,digest,size)
 
 def manifest_view(v):
