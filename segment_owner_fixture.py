@@ -53,6 +53,14 @@ class SegmentSupervisor:
         return w.append(expected,cmd,_fault=_fault)
 
     def replace_owner(self,w,expected,new,token,ttl,*,reviewed=False,_fault=None):
+        return self._replace(w,expected,new,token,ttl,'replace_segment_owner',
+                             reviewed=reviewed,_fault=_fault)
+
+    def recover_owner(self,w,expected,new,token,ttl,*,reviewed=False,_fault=None):
+        return self._replace(w,expected,new,token,ttl,'recover_segment_owner',
+                             reviewed=reviewed,_fault=_fault)
+
+    def _replace(self,w,expected,new,token,ttl,action,*,reviewed=False,_fault=None):
         self._check(w)
         if type(new) is not SegmentSupervisor: raise LedgerError('fresh supervisor required')
         new._check(w)
@@ -62,7 +70,7 @@ class SegmentSupervisor:
             raise LedgerError('terminated registered child and live distinct successor required')
         with w._tx() as cur:
             state,_=w._replay(cur,expected)
-            cmd=dict(kind='checkpoint',action='replace_segment_owner',
+            cmd=dict(kind='checkpoint',action=action,
                      epoch=state['epoch']+1,old_runner=self.runner_id,
                      runner_id=new.runner_id,old_expiry=state['expiry'],
                      token=token,ttl=ttl,exit_status=status)
@@ -73,7 +81,7 @@ def apply_owner_event(w,state,event,previous):
     action=event['action']
     common={'kind','action','epoch','at','token','runner_id','signature'}
     extra=set() if action=='register_segment_owner' else {'old_runner','old_expiry','ttl','exit_status'}
-    if (action not in ('register_segment_owner','replace_segment_owner')
+    if (action not in ('register_segment_owner','replace_segment_owner','recover_segment_owner')
             or set(event)!=common|extra or not hex64(event['runner_id'])
             or not hex64(event['token']) or not hex64(state.get('owner'))
             or not integer(event['at'],state['clock'],2**63-1-MAX_TTL_MS)
@@ -82,7 +90,7 @@ def apply_owner_event(w,state,event,previous):
         raise LedgerError('invalid signed ownership event')
     try: w.reviewer_key.verify(bytes.fromhex(event['signature']),body(w.scope,previous,event))
     except Exception as exc: raise LedgerError('ownership signature rejected') from exc
-    if outstanding(state) or _inventory(w,previous,state,0)['unresolved']:
+    if action!='recover_segment_owner' and (outstanding(state) or _inventory(w,previous,state,0)['unresolved']):
         raise LedgerError('unresolved operations block owner transition')
     s=state.get('attempt_state')
     if s is not None and (s.scope!=w.scope or s.epoch!=state['epoch']
@@ -106,6 +114,10 @@ def apply_owner_event(w,state,event,previous):
             or token_hash in state['segment_token_history']
             or hmac.compare_digest(event['token'],state['owner'])):
         raise LedgerError('expired registered owner and fresh successor required')
+    if action=='recover_segment_owner':
+        from segment_interruption_fixture import classify_interruption
+        classify_interruption(state,event,previous)
+        s=state.get('attempt_state')
     state['segment_runner_history'].append(runner)
     state['segment_token_history'].append(token_hash)
     state.update(segment_runner=runner,epoch=event['epoch'],owner=event['token'],
