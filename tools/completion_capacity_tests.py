@@ -60,7 +60,7 @@ class CapacityTests(unittest.TestCase):
         p,_=self.admit(w,p,1,observation('B-USDT'))
         before=(w.fifo_view(p),w.inspect(p),w.segment_view(p),budget_view(w,p))
         self.assertIsNotNone(before[0]['settled'])
-        with patch('segmented_fixture_ledger.SEGMENT_EVENTS',31):
+        with patch('segmented_fixture_ledger.SEGMENT_EVENTS',32):
             with self.assertRaisesRegex(LedgerError,'reserved completion capacity'):
                 w.advance(p,TOKEN,reviewed=True)
         self.assertEqual((w.fifo_view(p),w.inspect(p),w.segment_view(p),budget_view(w,p)),before)
@@ -68,7 +68,7 @@ class CapacityTests(unittest.TestCase):
     def test_reserved_alert_capacity_cannot_be_spent_on_admission(self):
         cp,w,p=self.guarded(); p=self.active(w,p)
         b=budget_view(w,p)
-        self.assertEqual(b['alert_events'],31)
+        self.assertEqual(b['alert_events'],32)
         used=p.revision-cp[0].revision
         with patch('segmented_fixture_ledger.SEGMENT_EVENTS',used+b['reserved_events']):
             with self.assertRaisesRegex(LedgerError,'reserved completion capacity'):
@@ -80,7 +80,7 @@ class CapacityTests(unittest.TestCase):
         cp,w,p=self.guarded(); p=self.active(w,p)
         # Two extra slots cover an intent/cancel pair without sacrificing
         # the remaining bounded initial attempts and optional edits.
-        limit=p.revision-cp[0].revision+31+2
+        limit=p.revision-cp[0].revision+32+2
         with patch('segmented_fixture_ledger.SEGMENT_EVENTS',limit):
             p=self.attempt(w,p,'intent',P)
             p=self.attempt(w,p,'cancel_before_exposure',P)
@@ -91,7 +91,7 @@ class CapacityTests(unittest.TestCase):
             p=self.attempt(w,p,'intent',chat)
             p=self.attempt(w,p,'expose',chat)
             p=self.attempt(w,p,'ack',chat,message_id=mid)
-        self.assertEqual(budget_view(w,p)['alert_events'],7)
+        self.assertEqual(budget_view(w,p)['alert_events'],8)
         p=w.settle(p,TOKEN,reviewed=True)
         self.assertEqual(budget_view(w,p)['reserved_events'],0)
         self.assertEqual(w.fifo_view(p)['history']['2']['receipts'][P]['message_id'],501)
@@ -123,7 +123,7 @@ class CapacityTests(unittest.TestCase):
         before=(w.fifo_view(p),w.inspect(p),w.segment_view(p),budget_view(w,p))
         used=before[2]['active_ciphertext_bytes']
         self.assertIsNotNone(before[0]['settled'])
-        with patch('segmented_fixture_ledger.SEGMENT_BYTES',used+31*UNIT):
+        with patch('segmented_fixture_ledger.SEGMENT_BYTES',used+32*UNIT):
             with self.assertRaisesRegex(LedgerError,'reserved completion capacity'):
                 w.advance(p,TOKEN,reviewed=True)
         self.assertEqual((w.fifo_view(p),w.inspect(p),w.segment_view(p),budget_view(w,p)),before)
@@ -147,9 +147,9 @@ class CapacityTests(unittest.TestCase):
         cmd=w.next_copy(p,TOKEN)[0]
         p=w.append(p,cmd)
         b=budget_view(w,p)
-        self.assertEqual(b['alert_events'],31)
+        self.assertEqual(b['alert_events'],32)
         self.assertEqual(b['manual_events'],5)
-        self.assertEqual(b['reserved_events'],36)
+        self.assertEqual(b['reserved_events'],37)
 
     def test_two_destination_receipts_with_tight_reserved_capacity(self):
         cp,w,p=self.guarded(); p=self.active(w,p)

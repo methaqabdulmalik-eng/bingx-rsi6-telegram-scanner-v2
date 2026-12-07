@@ -16,7 +16,7 @@ def obligations(scope,state):
     alert=0; manual=0; review=0
     active=state.get('attempt_state')
     if state.get('bound_head') and state.get('settled') is None:
-        alert=1  # settlement or quarantine
+        alert=2  # settlement, or quarantine plus reviewed reconciliation
         for d in active.destinations:
             a=d.attempt
             left=MAX_ATTEMPTS-a.number
