@@ -30,3 +30,4 @@ python3 -m tools.settlement_tests
 python3 -m tools.independent_delivery_tests
 python3 -m tools.manual_integration_tests
 python3 -m tools.receiver_integration_tests
+python3 -m tools.zone_integration_tests

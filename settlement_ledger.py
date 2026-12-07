@@ -55,6 +55,9 @@ class SettlementLedger(AlertDispatchLedger):
     def _plan(self,state,manual,journal):
         return _complete_plan(self.scope,state,manual,journal)
 
+    def _validate_completion(self,cur,before,ops):
+        pass
+
     def _completion_operations_valid(self,state,ops):
         return len(ops)==4 and all(state['operations'].get(op,{}).get('status')=='ack' for op in ops)
 
@@ -145,6 +148,7 @@ class SettlementLedger(AlertDispatchLedger):
             state,_=PostgresLedger._replay(self,cur,new.ledger)
             journal=self._journal(cur,state)
             eid,ops,result=self._plan(b,before[NAMES[2]][1],journal)
+            self._validate_completion(cur,b,ops)
             if (eid!=cmd['entry_id'] or ops!=cmd['operations']
                     or ag!=bg+1 or canonical(result)!=canonical(a)):
                 raise LedgerError('only exact terminal FIFO head may be consumed')

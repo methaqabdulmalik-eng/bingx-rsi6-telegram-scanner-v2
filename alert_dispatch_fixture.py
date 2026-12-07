@@ -59,6 +59,12 @@ class AlertDispatchLedger(AdmissionLedger):
     def _aad(self,rev,previous):
         return canonical(['F.7c.1b.1 alert dispatch',self.scope,rev,previous])
 
+    def _dispatch_head(self,state,manual):
+        return _head(state,manual)
+
+    def _begin_alert_state(self,state,key,record):
+        pass
+
     def _apply_event(self,state,event,previous):
         if event.get('kind') in ('intent','expose','ack'):
             return RetirementLedger._apply_event(self,state,event,previous)
@@ -75,7 +81,7 @@ class AlertDispatchLedger(AdmissionLedger):
             if old!=expected.ledger or canonical(before[NAMES[2]])!=canonical(after[NAMES[2]]):
                 raise LedgerError('manual state or old pin changed')
             bg,state=before[NAMES[0]]; ag,actual=after[NAMES[0]]
-            entry,key,record,destinations=_head(state,before[NAMES[2]][1])
+            entry,key,record,destinations=self._dispatch_head(state,before[NAMES[2]][1])
             change=False
             if kind=='intent':
                 if cmd.get('stream')!='alert': raise LedgerError('alert-only fixture')
@@ -86,6 +92,7 @@ class AlertDispatchLedger(AdmissionLedger):
                     if (cmd['identity']!=ident or record['destinations'][dest]['status']!='pending'
                             or p!=dict(chat_id=dest,text=alert_text(record),parse_mode='HTML')):
                         raise LedgerError('exact pending alert required')
+                    self._begin_alert_state(state,key,record)
                     record['destinations'][dest]={'status':'in_flight'}
                     change=True
                 elif cmd['method']=='editMessageText':
@@ -141,7 +148,7 @@ class SyntheticAlertDispatch:
             state=cp.verify()[1]
             from state_store import latest
             manual=latest(cp.root/NAMES[2])[1]
-            entry,key,record,dests=_head(state,manual)
+            entry,key,record,dests=cp.ledger._dispatch_head(state,manual)
             self.policy.check(entry['snapshot'],entry['session'])
             if entry['session']!=SESSION_ID or any(record['destinations'][d]['status']!='pending' for d in dests):
                 raise LedgerError('only fresh wholly pending head supported; no replay')
@@ -152,9 +159,10 @@ class SyntheticAlertDispatch:
             def on_delivery(dest,status,*,message_id=None,retry_after=0):
                 if status=='in_flight':
                     self.policy.check(entry['snapshot'],entry['session'])
-                    raw=cp.verify()[1]; _,_,r,_=_head(raw,manual)
+                    raw=cp.verify()[1]; _,_,r,_=cp.ledger._dispatch_head(raw,manual)
                     ident=_alert_identity(key,r,dest)
                     p=dict(chat_id=dest,text=alert_text(r),parse_mode='HTML')
+                    cp.ledger._begin_alert_state(raw,key,r)
                     r['destinations'][dest]={'status':'in_flight'}
                     raw.setdefault('deliveries',{})[key]=r
                     self._commit('intent',raw,stream='alert',method='sendMessage',payload=p,identity=ident)
@@ -179,7 +187,7 @@ class SyntheticAlertDispatch:
                     op,frozen=pending.pop(dest)
                     if p!=frozen: raise LedgerError('send payload changed')
                 elif method=='editMessageText':
-                    raw=cp.verify()[1]; _,_,r,_=_head(raw,manual)
+                    raw=cp.verify()[1]; _,_,r,_=cp.ledger._dispatch_head(raw,manual)
                     if self._independent_timeout() and unknown_sends:
                         # No edit intent or effect: preserve initial receipts, partial
                         # head remains blocked for review after the independent send.

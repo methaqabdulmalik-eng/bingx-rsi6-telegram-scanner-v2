@@ -32,7 +32,7 @@ class IndependentDeliveryLedger(SettlementLedger):
         return 2<=len(ops)<=4 and statuses.count('ack')>=2 and all(s in ('ack','exposed') for s in statuses)
 
     def _plan(self,state,manual,journal):
-        entry,key,record,dests=_head(state,manual)
+        entry,key,record,dests=self._dispatch_head(state,manual)
         if key not in state.get('deliveries',{}): raise LedgerError('persisted delivery required')
         ops=[]
         for dest in dests:
