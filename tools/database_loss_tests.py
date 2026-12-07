@@ -241,4 +241,109 @@ class LossTests(unittest.TestCase):
                 recovered.admit(q,NEW,'b'*64,observation('LOSS-NEW-USDT',50),reviewed=True)
         self.assertEqual(fresh.current(),q)
 
+    def uncertain_copy_for_review(self,w,p):
+        from attempt_postgres_ledger import evidence_body
+        from uncertainty_review_fixture import review_inventory
+        p,_=w.ingest_manual(p,NEW,self.signer,[update(2,12)],reviewed=True)
+        cmd=w.next_copy(p,NEW)[0]
+        p=w.append(p,cmd)
+        common={k:cmd[k] for k in ('kind','action','epoch','token','op')}
+        p=w.append(p,dict(common,phase='expose'))
+        unknown=dict(common,phase='unknown',outcome=dict(kind='unknown',receipts=[]))
+        unknown['signature']=self.signer.sign(evidence_body(self.scope,p,unknown)).hex()
+        p=w.append(p,unknown)
+        self.assertIsNone(w.next_copy(p,NEW))
+        rows=review_inventory(w,p,reviewed=True)['rows']
+        copies=[r for r in rows if r['kind']=='copy' and r['phase']=='unknown']
+        self.assertEqual(len(copies),1)
+        return p,copies[0]
+
+    def record_copy_retention(self,w,p,row,**kw):
+        from delta_ledger import sha
+        from uncertainty_disposition_fixture import record_retention
+        return record_retention(w,p,NEW,row,sha(b'fixture review note'),self.reviewer,
+                                reviewed=True,**kw)
+
+    def test_signed_review_survives_actual_database_and_archive_loss(self):
+        from uncertainty_disposition_fixture import disposition_view
+        from uncertainty_review_fixture import review_inventory
+        original,oldpin,w,p,v,b,t,s,new,at=self.active_source()
+        with patch.object(SegmentedFixtureLedger,'_now',return_value=at):
+            p,row=self.uncertain_copy_for_review(w,p)
+            before=self.views(w,p)
+            q=self.record_copy_retention(w,p,row)
+        self.assertEqual(self.views(w,q),before)
+        self.assertEqual(v.current(),q)
+        decisions=disposition_view(w,q,reviewed=True)
+        inventory=review_inventory(w,q,reviewed=True)
+        self.assertEqual(len(decisions['reviews']),1)
+        fresh,backup=self.lose(w,q,v,t,s,new)
+        recovered,r,report,target,store=self.reconstruct(fresh,backup)
+        self.assertEqual(q,r)
+        self.assertEqual(self.views(recovered,r),before)
+        self.assertEqual(disposition_view(recovered,r,reviewed=True),decisions)
+        self.assertEqual(review_inventory(recovered,r,reviewed=True),inventory)
+        self.assertFalse(report['authorized_to_send'])
+        self.assertFalse(report['authorized_to_activate'])
+
+    def test_signed_review_lost_reply_confirms_exact_commit_without_duplicate(self):
+        from uncertainty_disposition_fixture import disposition_view
+        from uncertainty_review_fixture import review_inventory
+        original,oldpin,w,p,v,b,t,s,new,at=self.active_source()
+        def lost(stage,pin):
+            if stage=='after_commit': raise OSError('lost review commit reply')
+        with patch.object(SegmentedFixtureLedger,'_now',return_value=at):
+            p,row=self.uncertain_copy_for_review(w,p)
+            before=self.views(w,p)
+            with self.assertRaises(OSError):
+                self.record_copy_retention(w,p,row,_fault=lost)
+            old,q,_=v.evidence()
+            self.assertEqual(old,p)
+            self.assertIsNotNone(q)
+            with self.assertRaisesRegex(LedgerError,'pending witness'):
+                recover_full(v,b,reviewed=True)
+            with self.assertRaises(LedgerError):
+                self.record_copy_retention(w,p,row)
+            self.assertEqual(v.confirm(w,q,reviewed=True),q)
+            self.assertEqual(v.current(),q)
+            with self.assertRaises(LedgerError):
+                self.record_copy_retention(w,q,row)
+            self.assertIsNone(w.next_copy(q,NEW))
+        self.assertEqual(self.views(w,q),before)
+        self.assertEqual(len(disposition_view(w,q,reviewed=True)['reviews']),1)
+        self.assertIn(row,review_inventory(w,q,reviewed=True)['rows'])
+        full,report=recover_full(v,b,reviewed=True)
+        self.assertEqual(report['revision'],q.revision)
+        target,store=self.target()
+        restored=self.restore(full,v,target,store)
+        doc=_open_bundle(self.scope,q,full,self.reviewer.public_key(),b.key)
+        recovered=open_target(doc,target,store,*self.args()[:3],q)
+        self.assertEqual(disposition_view(recovered,q,reviewed=True),
+                         disposition_view(w,q,reviewed=True))
+        self.assertFalse(restored['authorized_to_send'])
+
+    def test_pending_signed_review_source_loss_blocks_older_backup(self):
+        original,oldpin,w,p,v,b,t,s,new,at=self.active_source()
+        def lost(stage,pin):
+            if stage=='after_commit': raise OSError('lost review commit reply')
+        with patch.object(SegmentedFixtureLedger,'_now',return_value=at):
+            p,row=self.uncertain_copy_for_review(w,p)
+            last,_=recover_full(v,b,reviewed=True)
+            with self.assertRaises(OSError):
+                self.record_copy_retention(w,p,row,_fault=lost)
+        old,q,config=v.evidence()
+        self.assertEqual(old,p)
+        self.assertIsNotNone(q)
+        fresh,backup=self.lose(w,q,v,t,s,new)
+        self.assertEqual(fresh.evidence(),(old,q,config))
+        with self.assertRaisesRegex(LedgerError,'pending witness'):
+            recover_full(fresh,backup,reviewed=True)
+        target,store=self.target()
+        with self.assertRaisesRegex(LedgerError,'pending witness'):
+            self.restore(last,fresh,target,store)
+        with target.tx() as cur:
+            cur.execute('SELECT count(*) FROM f73_fixture.head')
+            self.assertEqual(cur.fetchone(),(0,))
+        self.assertEqual(fresh.evidence(),(old,q,config))
+
 if __name__=='__main__': unittest.main(verbosity=2)
