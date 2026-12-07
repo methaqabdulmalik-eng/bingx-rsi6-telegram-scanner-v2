@@ -133,7 +133,7 @@ class StrictReceiptLedger(OwnedCheckpointLedger):
             self._verify_snapshot(cur,ledger_pin,state,self._journal(cur,state))
         return pin
 
-    def append_checkpoint(self,root,expected,command,*,_fault=None,_prepare=None):
+    def append_checkpoint(self,root,expected,command,*,_fault=None,_prepare=None,_validate=None):
         if not isinstance(command,dict) or not isinstance(expected,SnapshotPin):
             raise LedgerError('exact pinned command required')
         try: cmd=json.loads(canonical(command))
@@ -171,4 +171,5 @@ class StrictReceiptLedger(OwnedCheckpointLedger):
                             raise LedgerError('response chat mismatch')
                 except Exception as exc: raise LedgerError('invalid receipt response') from exc
             self._verify_snapshot(cur,new.ledger,state,journal)
+            if _validate is not None: _validate(cur,old,new)
         return super().append_checkpoint(root,expected,cmd,_fault=_fault,_prepare=_prepare,_validate=validate)

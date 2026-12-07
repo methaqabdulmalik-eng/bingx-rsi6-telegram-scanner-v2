@@ -59,6 +59,9 @@ class PostgresLedger:
         cur.execute('SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint')
         return cur.fetchone()[0]
 
+    def _apply_event(self,state,event,previous):
+        return transition(state,event)
+
     def _replay(self,cur,expected):
         if not isinstance(expected,Pin): raise LedgerError('exact external pin required')
         cur.execute('SELECT revision,digest,genesis_tag FROM f63_candidate.head WHERE scope=%s FOR UPDATE',(self.scope,))
@@ -80,7 +83,7 @@ class PostgresLedger:
                 raw=AESGCM(self.key).decrypt(blob[:12],blob[12:],self._aad(rev,previous))
                 event=json.loads(raw)
                 if canonical(event)!=raw: raise LedgerError('noncanonical event')
-                transition(state,event)
+                self._apply_event(state,event,prior)
             except Exception as exc: raise LedgerError('event authentication/replay failed') from exc
             prior=Pin(rev,digest)
         if prior!=expected: raise LedgerError('incomplete event chain')
@@ -104,7 +107,7 @@ class PostgresLedger:
             at=self._now(cur)
             event={**command,'at':at}
             previous_expiry=state['expiry']
-            transition(state,event)
+            self._apply_event(state,event,expected)
             rev=expected.revision+1
             if rev>MAX_EVENTS: raise LedgerError('event capacity exhausted')
             raw=canonical(event)

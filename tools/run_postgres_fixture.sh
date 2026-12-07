@@ -23,3 +23,4 @@ python3 -m tools.independent_pin_witness_tests
 psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postgresql_receipt_fixture.sql
 python3 -m tools.strict_receipt_tests
 python3 -m tools.termination_review_tests
+python3 -m tools.retirement_tests
