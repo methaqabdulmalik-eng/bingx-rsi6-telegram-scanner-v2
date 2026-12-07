@@ -52,3 +52,5 @@ psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postg
 python3 -m tools.hot_reclaim_tests
 psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postgresql_segment_fixture.sql
 python3 -m tools.segmented_fixture_tests
+psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postgresql_rotation_fixture.sql
+python3 -m tools.rotation_fixture_tests

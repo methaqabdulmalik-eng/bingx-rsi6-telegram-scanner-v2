@@ -53,6 +53,9 @@ class SegmentedFixtureLedger(ParallelManualLedger):
                           base.digest,sha(blob),signature]),hashlib.sha256).hexdigest()
         self._segment_key=hmac.new(self.key,b'F.7c.3.1 event encryption',hashlib.sha256).digest()
 
+    def _active_revision(self):
+        return self._base.revision
+
     def _segment_aad(self,rev,previous):
         return canonical(['F.7c.3.1 event',self.scope,self._anchor,rev,previous])
 
@@ -84,7 +87,7 @@ class SegmentedFixtureLedger(ParallelManualLedger):
             blob=bytes(data)
             total+=len(blob)
             if (rev!=prior.revision+1 or rev>expected.revision or previous!=prior.digest
-                    or rev-self._base.revision>SEGMENT_EVENTS
+                    or rev-self._active_revision()>SEGMENT_EVENTS
                     or not 28<=len(blob)<=MAX_EVENT_BYTES+28 or total>SEGMENT_BYTES
                     or sha(blob)!=digest):
                 raise LedgerError('segment chain integrity or capacity failed')
@@ -136,10 +139,10 @@ class SegmentedFixtureLedger(ParallelManualLedger):
     def segment_view(self,expected):
         with self._tx() as cur:
             state,total=self._replay(cur,expected)
-            return dict(global_revision=expected.revision,base_revision=self._base.revision,
-                        active_events=expected.revision-self._base.revision,
+            return dict(global_revision=expected.revision,base_revision=self._active_revision(),
+                        active_events=expected.revision-self._active_revision(),
                         active_ciphertext_bytes=total,
-                        event_slots_remaining=SEGMENT_EVENTS-(expected.revision-self._base.revision),
+                        event_slots_remaining=SEGMENT_EVENTS-(expected.revision-self._active_revision()),
                         event_bytes_remaining=SEGMENT_BYTES-total,
                         archived_receipts=len(state.get('history',{})),
                         authorized_to_send=False)
