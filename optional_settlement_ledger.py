@@ -169,7 +169,9 @@ def complete_optional_head(checkpoint,*,reviewed=False,synthetic_only=False):
             raw=cp._guard()[1]
             from state_store import latest
             manual=latest(cp.root/NAMES[2])[1]
-            journal=cp.ledger.inspect(cp.pin.ledger)['operations']
+            with cp.ledger._tx() as cur:
+                state,_=cp.ledger._replay(cur,cp.pin.ledger)
+                journal=cp.ledger._journal(cur,state)
             eid,ops,result=_complete_plan(cp.ledger.scope,raw,manual,journal)
             cp.local.save(result)
             cp.pin=cp.coordinator.append(cp.root,dict(kind='complete',epoch=cp.epoch,token=cp.token,
