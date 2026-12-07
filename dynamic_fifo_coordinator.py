@@ -9,12 +9,13 @@ from delta_ledger import LedgerError
 from dynamic_fifo_ledger import DynamicFifoLedger
 from quarantine_fifo_ledger import QuarantineFifoLedger
 from reviewed_quarantine_ledger import ReviewedQuarantineLedger
+from timing_edit_ledger import TimingEditLedger
 from attempt_dispatch_fixture import SyntheticAttemptDispatch
 
 
 class DynamicFifoCoordinator:
     def __init__(self,ledger,pin,token,*,reviewed=False,synthetic_only=False):
-        if reviewed is not True or synthetic_only is not True or type(ledger) not in (DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger):
+        if reviewed is not True or synthetic_only is not True or type(ledger) not in (DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger):
             raise LedgerError('explicit isolated coordinator required')
         self.ledger=ledger; self._pin=pin; self.token=token
         self.lock=threading.RLock()
@@ -66,7 +67,7 @@ class DynamicFifoCoordinator:
     def quarantine(self,*,reviewed=False):
         with self.lock:
             self._guard()
-            if reviewed is not True or type(self.ledger) not in (QuarantineFifoLedger, ReviewedQuarantineLedger):
+            if reviewed is not True or type(self.ledger) not in (QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger):
                 raise LedgerError('explicit quarantine review required')
             if self.active: raise LedgerError('dispatch in progress')
             try:
@@ -79,7 +80,7 @@ class DynamicFifoCoordinator:
     def review_quarantine(self,command,*,reviewed=False):
         with self.lock:
             self._guard()
-            if reviewed is not True or type(self.ledger) is not ReviewedQuarantineLedger:
+            if reviewed is not True or type(self.ledger) not in (ReviewedQuarantineLedger, TimingEditLedger):
                 raise LedgerError('explicit independent review required')
             if self.active: raise LedgerError('dispatch in progress')
             try:
@@ -134,6 +135,15 @@ class CoordinatedDispatch(SyntheticAttemptDispatch):
             self.coordinator._guard()
             try:
                 return super()._event(*args,**kwargs)
+            except BaseException:
+                self.coordinator.stopped=True
+                raise
+
+    def _edit_event(self,*args,**kwargs):
+        with self.coordinator.lock:
+            self.coordinator._guard()
+            try:
+                return super()._edit_event(*args,**kwargs)
             except BaseException:
                 self.coordinator.stopped=True
                 raise

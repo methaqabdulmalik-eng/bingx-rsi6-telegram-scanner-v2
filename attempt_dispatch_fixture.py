@@ -16,6 +16,7 @@ from zone_fifo_ledger import ZoneFifoLedger
 from dynamic_fifo_ledger import DynamicFifoLedger
 from quarantine_fifo_ledger import QuarantineFifoLedger
 from reviewed_quarantine_ledger import ReviewedQuarantineLedger
+from timing_edit_ledger import TimingEditLedger,edit_id
 from delta_ledger import LedgerError, canonical, sha, integer
 from delivery_state import restore_fields, normalize_records, SESSION_ID
 from operation_identity import episode, alert_text
@@ -32,9 +33,17 @@ class _CooldownStop(RuntimeError):
 
 class ScriptedTransport:
     """Finite synthetic responses. Never calls a network library."""
-    def __init__(self, responses):
+    def __init__(self, responses, *, edits=None):
         self.responses=copy.deepcopy(responses)
         self.calls=[]
+        self.edits=copy.deepcopy(edits or {})
+        self.edit_calls=[]
+
+    def take_edit(self,payload):
+        self.edit_calls.append(copy.deepcopy(payload))
+        rows=self.edits.get(payload['chat_id'],[])
+        if not rows: raise LedgerError('missing scripted edit result')
+        return rows.pop(0)
 
     def take(self, payload):
         dest=payload['chat_id']
@@ -58,7 +67,7 @@ class ScriptedTransport:
 class SyntheticAttemptDispatch:
     def __init__(self, ledger, pin, signer, record, transport, *, reviewed=False, synthetic_only=False):
         if (reviewed is not True or synthetic_only is not True
-                or type(ledger) not in (AttemptPostgresLedger, CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger, DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger)
+                or type(ledger) not in (AttemptPostgresLedger, CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger, DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger)
                 or not isinstance(signer,Ed25519PrivateKey)
                 or type(transport) is not ScriptedTransport):
             raise LedgerError('explicit fixture binding required')
@@ -120,7 +129,7 @@ class SyntheticAttemptDispatch:
         return next(d for d in s.destinations if d.chat==dest)
 
     def _bot_ready(self):
-        if type(self.ledger) not in (CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger, DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger):
+        if type(self.ledger) not in (CooldownAttemptLedger, FifoAttemptLedger, SequentialFifoLedger, ZoneFifoLedger, DynamicFifoLedger, QuarantineFifoLedger, ReviewedQuarantineLedger, TimingEditLedger):
             return True
         if self.failed:
             raise LedgerError('fixture stopped; review required')
@@ -134,6 +143,35 @@ class SyntheticAttemptDispatch:
         except Exception:
             self.failed=True
             raise
+
+    def _edit_event(self,phase,dest,**extra):
+        try:
+            s,_=self._state()
+            d=next(d for d in s.destinations if d.chat==dest)
+            cmd=dict(kind='checkpoint',action='timing_edit',epoch=s.epoch,token=s.owner,
+                     phase=phase,parent=d.operation,edit=edit_id(self.ledger.scope,d.operation),chat=dest,**extra)
+            if phase in OUTCOMES:
+                cmd['signature']=self.signer.sign(evidence_body(self.ledger.scope,self.pin,cmd)).hex()
+            self.pin=self.ledger.append(self.pin,cmd)
+        except Exception:
+            self.failed=True
+            raise
+
+    def _timing_edit(self,dest,payload):
+        if type(self.ledger) is not TimingEditLedger:
+            self.deferred_edits.append((dest,payload['message_id']))
+            raise _EditDeferred('synthetic edit deliberately not performed')
+        self._edit_event('intent',dest,payload=payload)
+        if not self._bot_ready() or not self.transport.edits.get(dest):
+            self._edit_event('deferred',dest)
+            self.deferred_edits.append((dest,payload['message_id']))
+            raise _EditDeferred('synthetic edit deferred without exposure')
+        self._edit_event('expose',dest)
+        self._state()
+        row=self.transport.take_edit(payload)
+        self._edit_event(row['kind'],dest,outcome=row)
+        if row['kind']=='ack': return {'message_id':row['message_id']}
+        raise _EditDeferred('synthetic edit not acknowledged')
 
     def _inspect(self):
         return self.ledger.inspect(self.pin)
@@ -179,9 +217,7 @@ class SyntheticAttemptDispatch:
                         a=self._destination(dest).attempt
                         if a.phase!='acknowledged' or a.message_id!=payload.get('message_id'):
                             raise LedgerError('edit target mismatch')
-                        self.deferred_edits.append((dest,a.message_id))
-                        # No optional edit effect is simulated or claimed.
-                        raise _EditDeferred('synthetic edit deliberately not performed')
+                        return self._timing_edit(dest,payload)
                     if method!='sendMessage' or payload!=self.payloads[dest]:
                         raise LedgerError('frozen initial payload mismatch')
                     self._event('expose',dest)
