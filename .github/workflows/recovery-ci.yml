@@ -8,6 +8,7 @@ on:
       - recovery/f7c1b3b1-staging
       - recovery/f7c6-integration-candidate
       - recovery/f7c63-uncertainty-audit
+      - recovery/f7c63b-signed-retention
 
 permissions:
   contents: read

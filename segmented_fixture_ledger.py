@@ -55,6 +55,9 @@ class SegmentedFixtureLedger(ParallelManualLedger):
         self._segment_key=hmac.new(self.key,b'F.7c.3.1 event encryption',hashlib.sha256).digest()
 
     def _apply_event(self,state,event,previous):
+        if event.get('action')=='review_uncertainty_retention':
+            from uncertainty_disposition_fixture import apply_retention
+            return apply_retention(self,state,event,previous)
         if event.get('action')=='enable_retained_rotation':
             if type(previous) is not GlobalPin or event.get('kind')!='checkpoint':
                 raise LedgerError('exact retained-evidence policy event required')
