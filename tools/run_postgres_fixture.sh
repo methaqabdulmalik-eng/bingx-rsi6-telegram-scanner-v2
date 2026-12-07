@@ -40,3 +40,4 @@ python3 -m tools.reviewed_quarantine_tests
 python3 -m tools.timing_edit_tests
 python3 -m tools.manual_admission_tests
 python3 -m tools.manual_copy_tests
+python3 -m tools.manual_confirmation_tests

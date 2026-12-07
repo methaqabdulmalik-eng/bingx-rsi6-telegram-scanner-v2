@@ -4,6 +4,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding,PublicFormat
 from delta_ledger import LedgerError
 from manual_copy_ledger import ManualCopyLedger
+from manual_confirmation_ledger import ManualConfirmationLedger
 from attempt_postgres_ledger import evidence_body
 
 class ManualScript:
@@ -15,7 +16,7 @@ class ManualScript:
         return self.outcomes.pop(0)
 
 def run_manual_copy(c,signer,script,*,reviewed=False):
-    if (reviewed is not True or type(c.ledger) is not ManualCopyLedger
+    if (reviewed is not True or type(c.ledger) not in (ManualCopyLedger, ManualConfirmationLedger)
             or type(script) is not ManualScript or not isinstance(signer,Ed25519PrivateKey)
             or signer.public_key().public_bytes(Encoding.Raw,PublicFormat.Raw)!=
                c.ledger.public_key.public_bytes(Encoding.Raw,PublicFormat.Raw)):
