@@ -24,3 +24,4 @@ psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postg
 python3 -m tools.strict_receipt_tests
 python3 -m tools.termination_review_tests
 python3 -m tools.retirement_tests
+python3 -m tools.admission_tests

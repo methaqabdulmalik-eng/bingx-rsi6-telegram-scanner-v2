@@ -126,7 +126,7 @@ class PostgresLedger:
             if not integer(now,at,2**63-1-MAX_TTL_MS): raise LedgerError('clock regressed')
             kind=event['kind']
             if kind=='claim' and now>=state['expiry']: raise LedgerError('lease expired before commit')
-            if kind in ('renew','intent','expose','release') and now>=previous_expiry:
+            if kind in ('renew','intent','expose','release','checkpoint') and now>=previous_expiry:
                 raise LedgerError('previous lease expired before commit')
             if kind=='renew' and now>=state['expiry']: raise LedgerError('renewed lease expired before commit')
             if _fault is not None: _fault('before_commit',pin)
