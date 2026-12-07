@@ -82,6 +82,9 @@ def rotate(w,expected,reviewer,admin_connect,*,reviewed=False,_fault=None):
         raise LedgerError('nonempty segment and revision capacity required')
     w._store.load(w._reader,w._base,reviewed=True)
     with w._tx(admin_connect) as cur:
+        # Full historical verification shares the same locked transaction.
+        from segment_history_fixture import _audit_locked
+        _audit_locked(w,cur,expected)
         state,total=w._replay(cur,expected)
         if _inventory(w,expected,state,total)['unresolved']:
             raise LedgerError('unresolved operations block rotation')
