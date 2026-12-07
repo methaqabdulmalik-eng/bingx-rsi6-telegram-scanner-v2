@@ -53,8 +53,7 @@ class AdmissionLedger(RetirementLedger):
         row=cur.fetchone()
         if row is None or row[:2]!=(pin.ledger.digest,pin.digest):
             raise LedgerError('snapshot pin mismatch')
-        blob=bytes(row[2])
-        if sha(blob)!=pin.digest: raise LedgerError('snapshot integrity mismatch')
+        blob=self.checkpoint._materialize(cur,pin,row[2])
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)
             restore(root,blob,self.checkpoint.key,self.checkpoint._binding(pin.ledger),pin.ledger.revision)

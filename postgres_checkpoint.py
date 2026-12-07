@@ -52,10 +52,14 @@ class PostgresCheckpoint:
         if row is None: return None,None
         revision,ld,sd,data=row
         pin=SnapshotPin(Pin(revision,ld),sd)
+        return pin,self._materialize(cur,pin,data)
+
+    def _materialize(self,cur,pin,data):
+        """Legacy full ciphertext; isolated subclasses may reconstruct it."""
         blob=bytes(data) if isinstance(data,(bytes,memoryview)) else None
         if blob is None or not 32<=len(blob)<=MAX_BYTES+32 or sha(blob)!=pin.digest:
             raise LedgerError('snapshot ciphertext mismatch')
-        return pin,blob
+        return blob
 
     def _decode_anchors(self,pin,blob):
         try:

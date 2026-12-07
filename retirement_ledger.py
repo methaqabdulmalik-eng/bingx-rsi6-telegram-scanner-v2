@@ -103,8 +103,7 @@ class RetirementLedger(StrictReceiptLedger):
         row=cur.fetchone()
         if row is None or row[:2]!=(old.digest,expected.digest):
             raise LedgerError('old snapshot mismatch')
-        old_blob=bytes(row[2])
-        if sha(old_blob)!=expected.digest: raise LedgerError('old snapshot integrity')
+        old_blob=c._materialize(cur,expected,row[2])
         actual,blob=c._latest(cur)
         if actual!=new: raise LedgerError('new snapshot mismatch')
         with tempfile.TemporaryDirectory() as d:

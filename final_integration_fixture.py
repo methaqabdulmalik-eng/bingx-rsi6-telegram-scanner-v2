@@ -116,6 +116,8 @@ def usage_report(cp):
     """Authenticated same-scope payload-byte counts, NOT billed DB size or quota."""
     if not isinstance(cp,AdmissionCheckpoint) or not isinstance(cp.ledger,FinalFixtureLedger):
         raise LedgerError('final fixture required')
+    if type(cp.ledger.checkpoint) is not PostgresCheckpoint:
+        raise LedgerError('use format-specific inventory')
     with cp._lock:
         cp._guard()
         v=cp.ledger
