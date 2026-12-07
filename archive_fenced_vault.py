@@ -14,10 +14,11 @@ from session_state import restore, NAMES
 from journal_archive import _validate
 from journal_compaction_plan import build_plan, PlanError
 from journal_history import History
+from segmented_history import SegmentedHistory
 
 
 class ArchiveFencedVault(FencedVault):
-    def __init__(self,path,scope,key,*,clock=None,synthetic_only=False,cache_history=False,compact_history=False,compact_active_head=False, reuse_tx_evidence=False):
+    def __init__(self,path,scope,key,*,clock=None,synthetic_only=False,cache_history=False,compact_history=False,compact_active_head=False, reuse_tx_evidence=False, segmented_history=False):
         if synthetic_only is not True: raise VaultError('Explicit synthetic-only opt-in required')
         if type(compact_active_head) is not bool: raise VaultError('Invalid active head compression option')
         super().__init__(path,scope,key,clock=clock,compact_head=compact_active_head)
@@ -29,11 +30,15 @@ class ArchiveFencedVault(FencedVault):
         self.reuse_tx_evidence=reuse_tx_evidence
         self._tx_evidence={}
         if type(compact_history) is not bool: raise VaultError('Invalid history compression option')
-        self.history=History(scope,self.key,compact=compact_history)
+        if type(segmented_history) is not bool or (segmented_history and not cache_history):
+            raise VaultError('Segmented history requires verified index')
+        self.segmented_history=segmented_history
+        self.history=(SegmentedHistory if segmented_history else History)(scope,self.key,compact=compact_history)
 
     def _aad(self,rev):
         # Old readers cannot authenticate the new head, even if they ignore fields.
-        return f'F.5.5b/{self.scope}/{rev}'.encode('ascii')
+        domain='F.5.5b.6-segmented' if self.segmented_history else 'F.5.5b'
+        return f'{domain}/{self.scope}/{rev}'.encode('ascii')
 
     @classmethod
     def create(cls,*args,**kwargs):

@@ -4,6 +4,7 @@ speedup versus a populated legacy journal. No real messages or credentials.
 """
 import json
 import logging
+import time
 from unittest.mock import patch
 
 import fenced_vault
@@ -56,7 +57,7 @@ def extend_synthetic_archive(store,pin,count,offset):
     return pin,rows
 
 
-def measure(count, *, cache_history=False, compact_history=False, compact_active_head=False, reuse_tx_evidence=False):
+def measure(count, *, cache_history=False, compact_history=False, compact_active_head=False, reuse_tx_evidence=False, segmented_history=False):
     if type(count) is not int or count<0 or count>16384 or count%2:
         raise ValueError('Invalid archive benchmark count')
     legacy=fenced_vault.FencedVault
@@ -64,17 +65,21 @@ def measure(count, *, cache_history=False, compact_history=False, compact_active
     class Factory:
         @classmethod
         def create(cls,path,scope,key,source,**kw):
+            setup_start=time.perf_counter()
+            append_seconds=[]
             initial=min(count,4096)
             _,pin,rows=seed_legacy(legacy,path,scope,key,source,initial,**kw)
-            store=ArchiveFencedVault(path,scope,key,synthetic_only=True,cache_history=cache_history,compact_history=compact_history,compact_active_head=compact_active_head,reuse_tx_evidence=reuse_tx_evidence)
+            store=ArchiveFencedVault(path,scope,key,synthetic_only=True,cache_history=cache_history,compact_history=compact_history,compact_active_head=compact_active_head,reuse_tx_evidence=reuse_tx_evidence,segmented_history=segmented_history)
             pin,n=store.compact(pin,reviewed=True,migrate=True)
             if n!=initial: raise AssertionError('Initial fixture count mismatch')
             for offset in range(initial,count,4096):
+                append_start=time.perf_counter()
                 pin,added=extend_synthetic_archive(store,pin,min(4096,count-offset),offset)
+                append_seconds.append(time.perf_counter()-append_start)
                 rows.update(added)
             if len(rows)!=count or store.archived_evidence(pin)!=rows or store.inspect(pin)[1]['journal']:
                 raise AssertionError('Archive capacity/evidence gate failed')
-            evidence.update(store=store,rows=rows)
+            evidence.update(store=store,rows=rows,setup_seconds=time.perf_counter()-setup_start,append_seconds=append_seconds)
             return store,pin
     with patch.object(fenced_vault,'FencedVault',Factory if count else legacy):
         result=run(64,32,20,64,atomic_fifo_completion=True,compact_head=compact_active_head)
@@ -85,19 +90,22 @@ def measure(count, *, cache_history=False, compact_history=False, compact_active
     result['compact_history']=compact_history
     result['compact_active_head']=compact_active_head
     result['reuse_tx_evidence']=reuse_tx_evidence
+    result['segmented_history']=segmented_history
+    result['archive_setup_seconds']=evidence.get('setup_seconds')
+    result['archive_append_seconds']=evidence.get('append_seconds',[])
     return result
 
 
 def main():
     logging.disable(logging.CRITICAL)
-    cases=((0,False,False,False,False),(128,False,False,False,False),
-           (128,True,True,False,False),(128,True,True,False,True),
-           (4096,True,True,False,False),(4096,True,True,False,True),
-           (8192,True,True,False,False),(8192,True,True,False,True),
-           (16384,True,True,False,False),(16384,True,True,False,True))
+    cases=((0,False,False,False,False,False),(128,False,False,False,False,False),
+           (128,True,True,False,True,False),(128,True,True,False,True,True),
+           (4096,True,True,False,True,False),(4096,True,True,False,True,True),
+           (8192,True,True,False,True,False),(8192,True,True,False,True,True),
+           (16384,True,True,False,True,False),(16384,True,True,False,True,True))
     for repeat in (1,2):
-        for count,cached,compact,head,reuse in (cases if repeat==1 else reversed(cases)):
-            result=measure(count,cache_history=cached,compact_history=compact,compact_active_head=head,reuse_tx_evidence=reuse)
+        for count,cached,compact,head,reuse,segmented in (cases if repeat==1 else reversed(cases)):
+            result=measure(count,cache_history=cached,compact_history=compact,compact_active_head=head,reuse_tx_evidence=reuse,segmented_history=segmented)
             result['repeat']=repeat
             print('F55B_BENCHMARK '+json.dumps(result,allow_nan=False),flush=True)
 
