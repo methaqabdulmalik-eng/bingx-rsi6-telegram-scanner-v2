@@ -73,3 +73,4 @@ python3 -m tools.database_activation_tests
 python3 -m tools.automatic_backup_tests
 python3 -m tools.incremental_backup_tests
 python3 -m tools.database_loss_tests
+python3 -m tools.recovery_performance_tests
