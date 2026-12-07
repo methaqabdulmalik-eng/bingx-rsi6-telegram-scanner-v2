@@ -135,4 +135,21 @@ class RotationTests(unittest.TestCase):
         with self.assertRaises(LedgerError): self.turn(w,p)
         self.assertEqual(w.segment_view(p)['active_events'],1)
 
+    def test_append_uses_current_segment_not_original_base(self):
+        cp,w,p=self.ready()
+        # Exhaust the first segment at two events, then confirm an equally
+        # sized second segment remains fully usable at higher global pins.
+        with patch('segmented_fixture_ledger.SEGMENT_EVENTS',2):
+            p,_=self.admit(w,p,11)
+            p,_=self.admit(w,p,12)
+            r=self.turn(w,p); q=self.reopen(cp,r)
+            self.assertEqual(q.segment_view(r)['event_slots_remaining'],2)
+            end,_=self.admit(q,r,13)
+            self.assertEqual(q.segment_view(end)['event_slots_remaining'],1)
+            end,_=self.admit(q,end,14)
+            self.assertEqual(q.segment_view(end)['event_slots_remaining'],0)
+            self.assertEqual(end.revision,r.revision+2)
+            with self.assertRaises(LedgerError): self.admit(q,end,15)
+            self.assertEqual(self.reopen(cp,r,end).fifo_view(end),q.fifo_view(end))
+
 if __name__=='__main__': unittest.main(verbosity=2)

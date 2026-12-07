@@ -116,7 +116,7 @@ class SegmentedFixtureLedger(ParallelManualLedger):
                 raise LedgerError('no new owner, reset or lease changes in this fixture')
             self._apply_event(state,event,expected)
             rev=expected.revision+1
-            if rev>GLOBAL_LIMIT or rev-self._base.revision>SEGMENT_EVENTS:
+            if rev>GLOBAL_LIMIT or rev-self._active_revision()>SEGMENT_EVENTS:
                 raise LedgerError('segment event capacity exhausted')
             raw=canonical(event)
             if len(raw)>MAX_EVENT_BYTES or total+len(raw)+28>SEGMENT_BYTES:
