@@ -1,0 +1,34 @@
+name: F6 PostgreSQL isolated fixture
+on:
+  push:
+    branches:
+      - recovery/r00.4.1
+permissions:
+  contents: read
+jobs:
+  postgres-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build isolated PostgreSQL fixture
+        run: |
+          set -euo pipefail
+          docker build --pull --tag bingx-f63-postgres --file .github/ci/Postgres.Dockerfile .
+          docker image inspect --format '{{.Id}}' bingx-f63-postgres
+      - name: Run PostgreSQL fixture over Unix socket only
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user postgres --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --mount "type=bind,src=${GITHUB_WORKSPACE},dst=/workspace,readonly" \
+            --env PYTHONDONTWRITEBYTECODE=1 --env HOME=/tmp --workdir /workspace \
+            --entrypoint /bin/bash bingx-f63-postgres tools/run_postgres_fixture.sh
+      - name: Verify source unchanged
+        if: always()
+        run: |
+          git diff --exit-code
+          git diff --cached --exit-code
+          test -z "$(git status --porcelain --untracked-files=all)"

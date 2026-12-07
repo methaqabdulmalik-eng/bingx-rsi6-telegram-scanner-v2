@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+mkdir -m 700 /tmp/f63sock
+initdb -D /tmp/f63data -A trust --no-locale --encoding=UTF8 > /tmp/f63-init.log
+pg_ctl -D /tmp/f63data -l /tmp/f63-pg.log -o "-c listen_addresses='' -c unix_socket_directories=/tmp/f63sock -c unix_socket_permissions=0700 -c fsync=on -c full_page_writes=on -c synchronous_commit=on" -w start
+trap 'pg_ctl -D /tmp/f63data -m immediate -w stop >/dev/null' EXIT
+psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postgresql_contract.sql
+psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres <<'SQL'
+CREATE ROLE f63_adapter LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+CREATE ROLE f63_outsider LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT USAGE ON SCHEMA f63_candidate TO f63_adapter;
+GRANT SELECT ON f63_candidate.head,f63_candidate.event TO f63_adapter;
+GRANT INSERT ON f63_candidate.event TO f63_adapter;
+GRANT UPDATE(revision,digest) ON f63_candidate.head TO f63_adapter;
+SQL
+python3 -c 'import socket; assert all(n=="lo" for _,n in socket.if_nameindex())'
+python3 -m tools.postgres_tests
