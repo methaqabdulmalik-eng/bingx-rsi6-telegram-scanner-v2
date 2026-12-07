@@ -83,6 +83,8 @@ def enable_guard(w,expected,admin_connect,*,reviewed=False):
         if (seg.SEGMENT_EVENTS-(expected.revision-w._active_revision())<b['reserved_events']
                 or seg.SEGMENT_BYTES-total<b['reserved_bytes']):
             raise LedgerError('insufficient capacity to activate guard')
+        from mandatory_witness_fixture import freeze_config
+        freeze_config(cur,w.scope)
         cur.execute('INSERT INTO f73_fixture.completion_guard(scope) VALUES(%s)',(w.scope,))
     return b
 

@@ -29,7 +29,10 @@ def verified_config(w,p):
     audit_history(w,p,reviewed=True)
     with w._tx() as cur:
         w._replay(cur,p)
-        return sha(canonical(dict(scope=w.scope,base=[w._base.revision,w._base.digest],
+        return config_locked(w,cur)
+
+def config_locked(w,cur):
+    return sha(canonical(dict(scope=w.scope,base=[w._base.revision,w._base.digest],
                    base_checkpoint=sha(w._blob),base_signature=w._signature,
                    guard=_enabled(cur,w.scope),lease_policy=policy(cur,w.scope))))
 
@@ -46,8 +49,13 @@ class GlobalPinWitness:
     def _tx(self):
         db=self.connect()
         try:
+            db.set_session(isolation_level='READ COMMITTED',readonly=False,autocommit=False)
             with db:
-                with db.cursor() as cur: yield cur
+                with db.cursor() as cur:
+                    cur.execute("SET LOCAL synchronous_commit = on")
+                    cur.execute("SET LOCAL lock_timeout = '3s'")
+                    cur.execute("SET LOCAL statement_timeout = '10s'")
+                    yield cur
         finally: db.close()
 
     def _raw(self,current,pending,config):
@@ -84,7 +92,7 @@ class GlobalPinWitness:
 
     def _binding(self,w):
         if (type(w) not in (SegmentedFixtureLedger,RotatingSegmentLedger)
-                or w.scope!=self.scope or getattr(w,'_connect',None) is self.connect):
+                or w.scope!=self.scope or w.connect is self.connect):
             raise LedgerError('separate matching witness connection required')
 
     def initialize(self,w,p,*,reviewed=False):

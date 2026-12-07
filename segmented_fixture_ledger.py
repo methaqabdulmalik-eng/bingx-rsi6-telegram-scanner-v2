@@ -134,6 +134,8 @@ class SegmentedFixtureLedger(ParallelManualLedger):
         except Exception as exc: raise LedgerError('invalid command') from exc
         with self._tx() as cur:
             state,total=self._replay(cur,expected)
+            from mandatory_witness_fixture import require_locked,prepare_locked
+            witness=require_locked(self,cur,expected)
             at=self._now(cur)
             previous_expiry=state['expiry']
             event={**command,'at':at}
@@ -161,6 +163,8 @@ class SegmentedFixtureLedger(ParallelManualLedger):
             cur.execute('UPDATE f73_fixture.head SET revision=%s,digest=%s WHERE scope=%s AND revision=%s AND digest=%s',
                         (rev,pin.digest,self.scope,expected.revision,expected.digest))
             if cur.rowcount!=1: raise LedgerError('CAS not confirmed')
+            prepare_locked(self,cur,witness,expected,pin)
+            if witness is not None and _fault is not None: _fault('before_commit',pin)
             now=self._now(cur)
             if not integer(now,at,GLOBAL_LIMIT-MAX_TTL_MS):
                 raise LedgerError('clock changed before commit')
@@ -169,9 +173,14 @@ class SegmentedFixtureLedger(ParallelManualLedger):
                     raise LedgerError('replacement lease changed before commit')
             elif now>=previous_expiry:
                 raise LedgerError('clock or lease changed before commit')
+            if witness is not None and margin and previous_expiry-now<margin:
+                # Pending witness is durable: never treat this as a retryable
+                # precommit deferral, even though the primary rolled back.
+                raise LedgerError('prepared witness; lease margin lost before commit')
             enforce_margin(previous_expiry,now,margin)
-            if _fault is not None: _fault('before_commit',pin)
+            if witness is None and _fault is not None: _fault('before_commit',pin)
         if _fault is not None: _fault('after_commit',pin)
+        if witness is not None: witness.confirm(self,pin,reviewed=True)
         return pin
 
     def segment_view(self,expected):

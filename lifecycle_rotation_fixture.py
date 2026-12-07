@@ -86,6 +86,8 @@ class LifecycleRotationController:
                 or candidate._rotation!=new or candidate._anchor!=new.digest):
             raise LedgerError('exact rotated writer required')
         audit_history(candidate,new,reviewed=True)
+        from mandatory_witness_fixture import carry_binding
+        carry_binding(self.w,candidate,new)
         self.w=candidate; self.pin=new
         rebuilt=build()
         # Provider clock may change a manual batch; never substitute work.

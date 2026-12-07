@@ -86,6 +86,10 @@ def rotate(w,expected,reviewer,admin_connect,*,reviewed=False,_fault=None):
         from segment_history_fixture import _audit_locked
         _audit_locked(w,cur,expected)
         state,total=w._replay(cur,expected)
+        from mandatory_witness_fixture import require_locked,prepare_locked,confirm_rotation
+        witness=require_locked(w,cur,expected)
+        if witness is not None and not callable(getattr(w,'_witness_reopen',None)):
+            raise LedgerError('exact witness rotation reopen required')
         from retained_rotation_fixture import rotation_allowed
         if not rotation_allowed(w,expected,state,total):
             raise LedgerError('unresolved operations block rotation')
@@ -105,8 +109,10 @@ def rotate(w,expected,reviewer,admin_connect,*,reviewed=False,_fault=None):
         restored=_read_marker(cur,w,pin)
         if restored!=state or _copy_order(restored)!=_copy_order(state):
             raise LedgerError('rotation readback differs')
+        prepare_locked(w,cur,witness,expected,pin)
         if _fault is not None: _fault('before_commit',pin)
     if _fault is not None: _fault('after_commit',pin)
+    confirm_rotation(w,witness,pin)
     return pin
 
 class RotatingSegmentLedger(SegmentedFixtureLedger):

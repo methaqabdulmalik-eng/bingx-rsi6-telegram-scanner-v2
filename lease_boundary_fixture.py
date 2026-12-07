@@ -50,6 +50,8 @@ def enable_policy(w,expected,admin_connect,*,ttl=120000,renew_before=20000,
         if (seg.SEGMENT_EVENTS-(expected.revision-w._active_revision())<b['reserved_events']+1
                 or seg.SEGMENT_BYTES-total<b['reserved_bytes']+UNIT):
             raise LedgerError('renewal headroom unavailable')
+        from mandatory_witness_fixture import freeze_config
+        freeze_config(cur,w.scope)
         cur.execute('INSERT INTO f73_fixture.lease_policy(scope,ttl,renew_before,exposure_min) VALUES(%s,%s,%s,%s)',
                     (w.scope,ttl,renew_before,exposure_min))
 

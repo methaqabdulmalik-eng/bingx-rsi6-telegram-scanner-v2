@@ -37,3 +37,11 @@ CREATE TABLE f73_fixture.lease_policy (
 );
 REVOKE ALL ON f73_fixture.lease_policy FROM PUBLIC;
 GRANT SELECT ON f73_fixture.lease_policy TO f63_adapter;
+
+-- Mandatory witness marker, installed before all segmented fixture tests.
+CREATE TABLE f73_fixture.witness_required (
+    scope text PRIMARY KEY REFERENCES f73_fixture.head(scope),
+    binding text NOT NULL CHECK(binding ~ '^[0-9a-f]{64}$')
+);
+REVOKE ALL ON f73_fixture.witness_required FROM PUBLIC;
+GRANT SELECT ON f73_fixture.witness_required TO f63_adapter;
