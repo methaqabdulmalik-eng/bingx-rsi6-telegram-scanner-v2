@@ -57,9 +57,27 @@ class HistoryTests(unittest.TestCase):
         cp,w,p=self.ready()
         with patch('segmented_fixture_ledger.SEGMENT_EVENTS',2):
             c=self.controller(cp,w,p)
-            q,e=self.submit(c,1)
-            self.assertEqual(self.submit(c,1),(q,e))
+            snap=observation('LOAD1-USDT',50)
+            sid=format(1,'064x')
+            q,e=c.admit(TOKEN,sid,snap,reviewed=True)
+            self.assertEqual(c.admit(TOKEN,sid,dict(snap),reviewed=True),(q,e))
             self.assertEqual(audit_history(c.w,c.pin,reviewed=True)['rotations'],0)
+
+    def test_known_submission_with_changed_payload_fails_without_rotation(self):
+        cp,w,p=self.ready()
+        with patch('segmented_fixture_ledger.SEGMENT_EVENTS',2):
+            c=self.controller(cp,w,p)
+            snap=observation('LOAD1-USDT',50)
+            sid=format(1,'064x')
+            q,e=c.admit(TOKEN,sid,snap,reviewed=True)
+            changed=dict(snap,signal_price='12.4')
+            with self.assertRaisesRegex(LedgerError,'submission ID payload mismatch'):
+                c.admit(TOKEN,sid,changed,reviewed=True)
+            self.assertTrue(c.stopped)
+            self.assertEqual(c.pin,q)
+            self.assertEqual(audit_history(c.w,q,reviewed=True)['rotations'],0)
+            self.assertEqual(len(c.w.fifo_view(q)['queue']['items']),1)
+            self.assertEqual(c.w.fifo_view(q)['submissions'][sid]['entry_id'],e)
 
     def test_closed_event_corruption_detected_and_blocks_next_rotation(self):
         cp,w,p=self.ready(); p,_=self.admit(w,p,1); r=self.turn(w,p)
