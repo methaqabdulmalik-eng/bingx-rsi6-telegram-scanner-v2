@@ -113,7 +113,7 @@ class GlobalPinWitness:
         if pending is not None: raise LedgerError('pending witness blocks recovery')
         return current
 
-    def prepare(self,old,new,*,reviewed=False,writer=None):
+    def prepare(self,old,new,*,reviewed=False,writer=None,command_sha=None):
         if (reviewed is not True or type(old) is not GlobalPin
                 or type(new) is not GlobalPin or new.revision!=old.revision+1):
             raise LedgerError('reviewed consecutive global pins required')
@@ -122,7 +122,7 @@ class GlobalPinWitness:
             if current!=old or pending is not None:
                 raise LedgerError('stale or pending witness')
             from database_fence_fixture import guard_locked
-            guard_locked(self,cur,writer)
+            guard_locked(self,cur,writer,command_sha=command_sha)
             self._write(cur,current,new,config,tag)
 
     def confirm(self,w,new,*,reviewed=False):
@@ -131,14 +131,18 @@ class GlobalPinWitness:
         current,pending,config=self.evidence()
         if pending!=new: raise LedgerError('exact pending pin required')
         if verified_config(w,new)!=config: raise LedgerError('witness configuration mismatch')
-        from database_fence_fixture import db_identity,guard_locked
+        from database_fence_fixture import db_identity,guard_locked,replace_locked
         with w._tx() as primary:
-            w._replay(primary,new)
+            state,_=w._replay(primary,new)
             writer=db_identity(primary)
             with self._tx() as cur:
                 a,b,c,tag=self._read(cur)
                 if (a,b,c)!=(current,pending,config): raise LedgerError('witness changed')
-                guard_locked(self,cur,writer)
+                fence=guard_locked(self,cur,writer,confirmed_state=state)
+                if fence is not None and fence['status']=='activating':
+                    if fence['pin']!=[current.revision,current.digest]:
+                        raise LedgerError('activation predecessor changed')
+                    replace_locked(self,cur,fence,dict(fence,epoch=4,status='activated'))
                 self._write(cur,new,None,config,tag)
         return new
 

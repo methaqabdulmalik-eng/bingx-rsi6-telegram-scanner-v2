@@ -31,32 +31,54 @@ def read_locked(v,cur):
         raise LedgerError('database fence authentication failed')
     try:
         d=json.loads(raw)
-        if (canonical(d)!=raw or set(d)!={'scope','epoch','status','source','target','pin','backup_sha'}
+        if (canonical(d)!=raw or set(d)!=({'scope','epoch','status','source','target','pin','backup_sha'} | ({'activation'} if d.get('status') in ('activating','activated') else set()))
                 or d['scope']!=v.scope or not integer(d['epoch'],1,2**63-1)
-                or not _valid_db(d['source']) or d['status'] not in ('active','quarantined')
+                or not _valid_db(d['source']) or d['status'] not in ('active','quarantined','activating','activated')
                 or type(d['pin']) is not list or len(d['pin'])!=2
                 or not integer(d['pin'][0],1,2**63-1) or not hex64(d['pin'][1])):
             raise LedgerError('invalid database fence')
         if d['status']=='active':
             if d['epoch']!=1 or d['target'] is not None or d['backup_sha'] is not None:
                 raise LedgerError('invalid initial fence')
-        elif (d['epoch']!=2 or not _valid_db(d['target']) or d['target']==d['source']
-                or not hex64(d['backup_sha'])):
-            raise LedgerError('invalid quarantined fence')
+        else:
+            if (d['epoch']!={'quarantined':2,'activating':3,'activated':4}[d['status']]
+                    or not _valid_db(d['target']) or d['target']==d['source']
+                    or not hex64(d['backup_sha'])):
+                raise LedgerError('invalid transferred fence')
+            if d['status'] in ('activating','activated'):
+                a=d['activation']
+                if (type(a) is not dict or set(a)!={'command_sha','owner_epoch','runner','token_sha'}
+                        or not integer(a['owner_epoch'],2,16384)
+                        or not all(hex64(a[k]) for k in ('command_sha','runner','token_sha'))):
+                    raise LedgerError('invalid activation binding')
         return d
     except LedgerError: raise
     except Exception as exc: raise LedgerError('invalid database fence encoding') from exc
 
-def guard_locked(v,cur,writer):
+def guard_locked(v,cur,writer,command_sha=None,confirmed_state=None):
     d=read_locked(v,cur)
-    if d is not None and (d['status']!='active' or writer!=d['source']):
-        raise LedgerError('database writer fenced; no activation authority')
-    return d
+    if d is None: return None
+    if d['status']=='active' and writer==d['source']: return d
+    if d['status']=='activated' and writer==d['target']: return d
+    if d['status']=='activating' and writer==d['target']:
+        a=d['activation']
+        if command_sha==a['command_sha']: return d
+        if (confirmed_state is not None and confirmed_state['epoch']==a['owner_epoch']
+                and confirmed_state.get('segment_runner')==a['runner']
+                and sha(confirmed_state['owner'].encode('ascii'))==a['token_sha']):
+            return d
+    raise LedgerError('database writer fenced; no activation authority')
 
-def check_writer(v,writer):
+def check_writer(v,writer,command_sha=None):
     with v._tx() as cur:
         v._read(cur)
-        return guard_locked(v,cur,writer)
+        return guard_locked(v,cur,writer,command_sha=command_sha)
+
+def replace_locked(v,cur,old,new):
+    raw=canonical(new)
+    cur.execute('UPDATE f75_witness.database_fence SET body=%s,tag=%s WHERE scope=%s AND tag=%s',
+                (raw,_tag(v,raw),v.scope,_tag(v,canonical(old))))
+    if cur.rowcount!=1: raise LedgerError('database fence CAS failed')
 
 def fence_view(v):
     with v._tx() as cur:

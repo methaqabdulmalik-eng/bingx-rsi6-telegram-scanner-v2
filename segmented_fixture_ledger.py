@@ -135,7 +135,7 @@ class SegmentedFixtureLedger(ParallelManualLedger):
         with self._tx() as cur:
             state,total=self._replay(cur,expected)
             from mandatory_witness_fixture import require_locked,prepare_locked
-            witness=require_locked(self,cur,expected)
+            witness=require_locked(self,cur,expected,command)
             at=self._now(cur)
             previous_expiry=state['expiry']
             event={**command,'at':at}
@@ -163,7 +163,7 @@ class SegmentedFixtureLedger(ParallelManualLedger):
             cur.execute('UPDATE f73_fixture.head SET revision=%s,digest=%s WHERE scope=%s AND revision=%s AND digest=%s',
                         (rev,pin.digest,self.scope,expected.revision,expected.digest))
             if cur.rowcount!=1: raise LedgerError('CAS not confirmed')
-            prepare_locked(self,cur,witness,expected,pin)
+            prepare_locked(self,cur,witness,expected,pin,command)
             if witness is not None and _fault is not None: _fault('before_commit',pin)
             now=self._now(cur)
             if not integer(now,at,GLOBAL_LIMIT-MAX_TTL_MS):

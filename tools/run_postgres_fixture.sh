@@ -69,3 +69,4 @@ psql -X -v ON_ERROR_STOP=1 -h /tmp/f63sock -U postgres -d postgres -f docs/postg
 python3 -m tools.segmented_backup_tests
 python3 -m tools.segmented_restore_tests
 python3 -m tools.database_fence_tests
+python3 -m tools.database_activation_tests

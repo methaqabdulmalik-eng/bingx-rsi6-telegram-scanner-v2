@@ -5,7 +5,7 @@ rotation. Trusted adapter only: old binaries/direct SQL/admin can bypass
 this application guard. No external service or real transport.
 """
 import hmac
-from delta_ledger import LedgerError
+from delta_ledger import LedgerError,canonical,sha
 from global_pin_witness_fixture import GlobalPinWitness,config_locked
 from segmented_fixture_ledger import GlobalPin,SegmentedFixtureLedger
 from rotating_segment_ledger import RotatingSegmentLedger
@@ -50,7 +50,7 @@ def bind(w,p,v,*,reopen=None,reviewed=False):
     w._mandatory_witness=v
     w._witness_reopen=reopen
 
-def require_locked(w,cur,p):
+def require_locked(w,cur,p,command=None):
     required=marker(cur,w.scope)
     v=getattr(w,'_mandatory_witness',None)
     if required is None:
@@ -62,15 +62,16 @@ def require_locked(w,cur,p):
     if v.evidence()!=(p,None,config_locked(w,cur)):
         raise LedgerError('mandatory witness pending, stale or configuration mismatch')
     from database_fence_fixture import check_writer,db_identity
-    check_writer(v,db_identity(cur))
+    check_writer(v,db_identity(cur),None if command is None else sha(canonical(command)))
     return v
 
-def prepare_locked(w,cur,v,old,new):
+def prepare_locked(w,cur,v,old,new,command=None):
     if v is not None:
         if v.evidence()!=(old,None,config_locked(w,cur)):
             raise LedgerError('mandatory witness changed before prepare')
         from database_fence_fixture import db_identity
-        v.prepare(old,new,reviewed=True,writer=db_identity(cur))
+        v.prepare(old,new,reviewed=True,writer=db_identity(cur),
+                  command_sha=None if command is None else sha(canonical(command)))
 
 def confirm_rotation(w,v,p):
     if v is None: return
