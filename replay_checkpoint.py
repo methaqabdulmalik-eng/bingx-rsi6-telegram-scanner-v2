@@ -23,6 +23,11 @@ from cold_archive_store import ColdArchiveStore
 MAX_CHECKPOINT_BYTES=64*1024*1024
 DOMAIN='F.7c.2.3a-replay-checkpoint-v1'
 
+# The canonical JSON encoder sorts mapping keys. Manual confirmation selects
+# the first eligible copy in insertion order, so preserve that order explicitly.
+def _copy_order(state):
+    return list(state.get('manual_copies',{}))
+
 def _aad(ledger,pin):
     return canonical([DOMAIN,ledger.scope,ledger._genesis_tag(),pin.revision,pin.digest])
 
@@ -63,15 +68,16 @@ def create_checkpoint(ledger,pin,store,reviewer,*,reviewed=False):
         current=_inventory(ledger,pin,state,total)
         if archived!=current:
             raise LedgerError('archive and database state mismatch')
-        raw=canonical(dict(version=1,state=_serialized(state),total=total,
-                           state_tag=current['state_tag']))
+        raw=canonical(dict(version=2,state=_serialized(state),total=total,
+                           state_tag=current['state_tag'],copy_order=_copy_order(state)))
         if len(raw)>MAX_CHECKPOINT_BYTES-28:
             raise LedgerError('checkpoint capacity exceeded')
         nonce=secrets.token_bytes(12)
         blob=nonce+AESGCM(_key(ledger)).encrypt(nonce,raw,_aad(ledger,pin))
         sig=reviewer.sign(_body(ledger,pin,blob)).hex()
     restored,size=_open(ledger,pin,blob,sig)
-    if _inventory(ledger,pin,restored,size)!=current:
+    if (_inventory(ledger,pin,restored,size)!=current
+            or _copy_order(restored)!=_copy_order(state)):
         raise LedgerError('checkpoint readback mismatch')
     return blob,sig
 
@@ -84,12 +90,19 @@ def _open(ledger,pin,blob,signature):
         ledger.reviewer_key.verify(bytes.fromhex(signature),_body(ledger,pin,blob))
         raw=AESGCM(_key(ledger)).decrypt(blob[:12],blob[12:],_aad(ledger,pin))
         doc=json.loads(raw)
-        if (canonical(doc)!=raw or set(doc)!={'version','state','total','state_tag'}
-                or type(doc['version']) is not int or doc['version']!=1
+        if (canonical(doc)!=raw or set(doc)!={'version','state','total','state_tag','copy_order'}
+                or type(doc['version']) is not int or doc['version']!=2
                 or type(doc['state']) is not dict or not integer(doc['total'],0,MAX_TOTAL_BYTES)
                 or not hex64(doc['state_tag'])):
             raise LedgerError('invalid checkpoint encoding')
         state=_restore(doc['state'])
+        order=doc['copy_order']
+        copies=state.get('manual_copies',{})
+        if (type(order) is not list or any(not hex64(k) for k in order)
+                or len(order)!=len(copies) or set(order)!=set(copies)):
+            raise LedgerError('invalid manual copy order')
+        if 'manual_copies' in state:
+            state['manual_copies']={k:copies[k] for k in order}
         if _state_tag(ledger,state)!=doc['state_tag']:
             raise LedgerError('checkpoint state tag mismatch')
         return state,doc['total']

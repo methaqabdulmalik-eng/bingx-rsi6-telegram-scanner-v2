@@ -132,4 +132,27 @@ class CheckpointWriteTests(unittest.TestCase):
               base_revision=cp[0].revision,end_revision=p.revision,
               capacity_reclaimed_bytes=0),sort_keys=True),flush=True)
 
+    def test_checkpoint_preserves_confirmation_order(self):
+        # Find two consecutive source IDs whose hashed operation IDs sort in
+        # the opposite order. This makes the JSON-order regression explicit.
+        from manual_copy_ledger import copy_id
+        pairs=[(i,copy_id(self.scope,[i],1)) for i in range(12,112)]
+        pair=next(((a,b) for a,b in zip(pairs,pairs[1:]) if a[1]>b[1]),None)
+        self.assertIsNotNone(pair)
+        (a,oa),(b,ob)=pair
+        self.assertTrue(run_original_manual(self.c,self.signer,ManualScript([dict(kind='ack',receipts=[101])]),reviewed=True))
+        # Confirm the initial source so it cannot mask the ordering check.
+        from manual_confirmation_fixture import run_confirmation
+        self.assertTrue(run_confirmation(self.c,self.signer,ManualScript([dict(kind='ack',message_id=401)]),reviewed=True))
+        self.c.ingest_manual(self.signer,[update(2,a),update(3,b)],reviewed=True)
+        for mid in (102,103):
+            self.assertTrue(run_original_manual(self.c,self.signer,ManualScript([dict(kind='ack',receipts=[mid])]),reviewed=True))
+        cp=self.checkpoint(); w=self.writer(cp)
+        full=self.v.next_confirmation(self.c.pin,TOKEN)
+        fast=w.next_confirmation(self.c.pin,TOKEN)
+        self.assertEqual(full['op'],oa)
+        self.assertEqual(fast,full)
+        self.assertEqual(list(w.copy_view(self.c.pin)['copies']),list(self.v.copy_view(self.c.pin)['copies']))
+        self.assertEqual(w.audit_full(self.c.pin,reviewed=True),archive_inventory(self.v,self.c.pin))
+
 if __name__=='__main__': unittest.main(verbosity=2)

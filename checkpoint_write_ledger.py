@@ -8,7 +8,7 @@ only. No prefix deletion, transport binding, new owner or live authority.
 from parallel_manual_ledger import ParallelManualLedger
 from cold_archive import _inventory
 from cold_archive_store import ColdArchiveStore
-from replay_checkpoint import _open,replay_suffix
+from replay_checkpoint import _open,replay_suffix,_copy_order
 from delta_ledger import LedgerError,Pin
 
 class CheckpointWriteLedger(ParallelManualLedger):
@@ -30,7 +30,8 @@ class CheckpointWriteLedger(ParallelManualLedger):
         with reader._tx() as cur:
             full,full_total=reader._replay(cur,expected)
             fast,fast_total=replay_suffix(reader,cur,base,expected,blob,signature)
-            if _inventory(reader,expected,full,full_total)!=_inventory(reader,expected,fast,fast_total):
+            if (_inventory(reader,expected,full,full_total)!=_inventory(reader,expected,fast,fast_total)
+                    or _copy_order(full)!=_copy_order(fast)):
                 raise LedgerError('checkpoint continuation differs from full replay')
         self._reader=reader
         self._base=base
@@ -50,6 +51,7 @@ class CheckpointWriteLedger(ParallelManualLedger):
             fast,total=self._replay(cur,expected)
             full,full_total=self._reader._replay(cur,expected)
             result=_inventory(self._reader,expected,fast,total)
-            if result!=_inventory(self._reader,expected,full,full_total):
+            if (result!=_inventory(self._reader,expected,full,full_total)
+                    or _copy_order(full)!=_copy_order(fast)):
                 raise LedgerError('full audit mismatch')
             return result
