@@ -61,13 +61,16 @@ def require_locked(w,cur,p):
         raise LedgerError('mandatory witness identity mismatch')
     if v.evidence()!=(p,None,config_locked(w,cur)):
         raise LedgerError('mandatory witness pending, stale or configuration mismatch')
+    from database_fence_fixture import check_writer,db_identity
+    check_writer(v,db_identity(cur))
     return v
 
 def prepare_locked(w,cur,v,old,new):
     if v is not None:
         if v.evidence()!=(old,None,config_locked(w,cur)):
             raise LedgerError('mandatory witness changed before prepare')
-        v.prepare(old,new,reviewed=True)
+        from database_fence_fixture import db_identity
+        v.prepare(old,new,reviewed=True,writer=db_identity(cur))
 
 def confirm_rotation(w,v,p):
     if v is None: return

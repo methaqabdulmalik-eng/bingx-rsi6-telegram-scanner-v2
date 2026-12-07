@@ -12,3 +12,13 @@ REVOKE ALL ON f75_witness.pin FROM PUBLIC;
 GRANT USAGE ON SCHEMA f75_witness TO f75_observer;
 GRANT SELECT,INSERT ON f75_witness.pin TO f75_observer;
 GRANT UPDATE(body,tag) ON f75_witness.pin TO f75_observer;
+
+-- F.7c.5.4.3 authenticated independent database writer fence.
+CREATE TABLE f75_witness.database_fence (
+    scope text PRIMARY KEY REFERENCES f75_witness.pin(scope),
+    body bytea NOT NULL CHECK(octet_length(body) BETWEEN 1 AND 4096),
+    tag text NOT NULL CHECK(tag ~ '^[0-9a-f]{64}$')
+);
+REVOKE ALL ON f75_witness.database_fence FROM PUBLIC;
+GRANT SELECT,INSERT ON f75_witness.database_fence TO f75_observer;
+GRANT UPDATE(body,tag) ON f75_witness.database_fence TO f75_observer;

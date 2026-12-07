@@ -113,7 +113,7 @@ class GlobalPinWitness:
         if pending is not None: raise LedgerError('pending witness blocks recovery')
         return current
 
-    def prepare(self,old,new,*,reviewed=False):
+    def prepare(self,old,new,*,reviewed=False,writer=None):
         if (reviewed is not True or type(old) is not GlobalPin
                 or type(new) is not GlobalPin or new.revision!=old.revision+1):
             raise LedgerError('reviewed consecutive global pins required')
@@ -121,6 +121,8 @@ class GlobalPinWitness:
             current,pending,config,tag=self._read(cur)
             if current!=old or pending is not None:
                 raise LedgerError('stale or pending witness')
+            from database_fence_fixture import guard_locked
+            guard_locked(self,cur,writer)
             self._write(cur,current,new,config,tag)
 
     def confirm(self,w,new,*,reviewed=False):
@@ -129,10 +131,15 @@ class GlobalPinWitness:
         current,pending,config=self.evidence()
         if pending!=new: raise LedgerError('exact pending pin required')
         if verified_config(w,new)!=config: raise LedgerError('witness configuration mismatch')
-        with self._tx() as cur:
-            a,b,c,tag=self._read(cur)
-            if (a,b,c)!=(current,pending,config): raise LedgerError('witness changed')
-            self._write(cur,new,None,config,tag)
+        from database_fence_fixture import db_identity,guard_locked
+        with w._tx() as primary:
+            w._replay(primary,new)
+            writer=db_identity(primary)
+            with self._tx() as cur:
+                a,b,c,tag=self._read(cur)
+                if (a,b,c)!=(current,pending,config): raise LedgerError('witness changed')
+                guard_locked(self,cur,writer)
+                self._write(cur,new,None,config,tag)
         return new
 
     def verify_current(self,w,*,reviewed=False):
