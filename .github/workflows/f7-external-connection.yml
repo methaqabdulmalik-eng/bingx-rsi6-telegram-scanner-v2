@@ -1,0 +1,45 @@
+name: F7 external PostgreSQL connection gate
+on:
+  push:
+    branches:
+      - recovery/r00.4.1
+    paths:
+      - '.github/workflows/f7-external-connection.yml'
+      - 'tools/f7_external_connection.py'
+permissions:
+  contents: read
+concurrency:
+  group: f7-external-connection
+  cancel-in-progress: false
+jobs:
+  external-connection:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Confirm both separately approved provider secrets are configured
+        env:
+          F7_PRIMARY_DATABASE_URL: ${{ secrets.F7_PRIMARY_DATABASE_URL }}
+          F7_ARCHIVE_DATABASE_URL: ${{ secrets.F7_ARCHIVE_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$F7_PRIMARY_DATABASE_URL" ] || [ -z "$F7_ARCHIVE_DATABASE_URL" ]; then
+            echo "::error::BLOCKED: configure the two dedicated provider secrets before rerunning this job."
+            exit 2
+          fi
+      - name: Build PostgreSQL client environment
+        run: docker build --pull --tag bingx-f7-provider-client --file .github/ci/Postgres.Dockerfile .
+      - name: Verify real encrypted connections without writes
+        env:
+          F7_PRIMARY_DATABASE_URL: ${{ secrets.F7_PRIMARY_DATABASE_URL }}
+          F7_ARCHIVE_DATABASE_URL: ${{ secrets.F7_ARCHIVE_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          docker run --rm --read-only --cap-drop ALL --security-opt no-new-privileges \
+            --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+            --mount "type=bind,src=${GITHUB_WORKSPACE},dst=/workspace,readonly" \
+            --env F7_PRIMARY_DATABASE_URL --env F7_ARCHIVE_DATABASE_URL \
+            --env PYTHONDONTWRITEBYTECODE=1 --env HOME=/tmp --workdir /workspace \
+            --entrypoint /usr/bin/python3 bingx-f7-provider-client -m tools.f7_external_connection
