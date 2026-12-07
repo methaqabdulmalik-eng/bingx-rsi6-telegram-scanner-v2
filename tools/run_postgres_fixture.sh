@@ -29,3 +29,4 @@ python3 -m tools.alert_dispatch_tests
 python3 -m tools.settlement_tests
 python3 -m tools.optional_settlement_tests
 python3 -m tools.attempt_postgres_tests
+python3 -m tools.attempt_dispatch_tests
