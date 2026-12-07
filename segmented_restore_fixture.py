@@ -1,4 +1,4 @@
-"""F.7c.5.4.1 import sealed history into a fresh, quarantined test DB.
+"""F.7c.5.4.1/2 import and exactly audit sealed history in a quarantined test DB.
 
 Same-host local PostgreSQL fixture only. No production restore, ownership
 transfer, source fencing or permission to resume writes. Target administrator
@@ -110,6 +110,44 @@ def restore_backup(data,v,target,store,ledger_key,public_key,reviewer_key,key,*,
     if _fault is not None: _fault('after_commit',p)
     return audit_restored(data,v,target,store,ledger_key,public_key,reviewer_key,key,reviewed=True)
 
+def _exact_table(cur, table, columns, rows):
+    """Compare all rows, including unexpected scopes, under target-wide locks."""
+    cur.execute('SELECT count(*) FROM '+table)
+    if cur.fetchone()[0]!=len(rows):
+        raise LedgerError('restore exact row count mismatch: '+table)
+    predicate=' AND '.join(col+'=%s' for col in columns)
+    for row in rows:
+        cur.execute('SELECT EXISTS(SELECT 1 FROM '+table+' WHERE '+predicate+')',row)
+        if cur.fetchone()[0] is not True:
+            raise LedgerError('restore exact row content mismatch: '+table)
+    return len(rows)
+
+
+def _exact_restored_rows(cur,scope,p,doc,original,base,genesis):
+    # Identifiers are fixed source constants; values are SQL parameters.
+    # The signed, independently replayed bundle bounds the expected row count
+    # and payload size. No untrusted target ciphertext is loaded into memory.
+    specs=(
+        ('f63_candidate.head',('scope','revision','digest','genesis_tag'),
+         [(scope,base.revision,base.digest,genesis)]),
+        ('f63_candidate.event',('scope','revision','previous','digest','blob'),
+         [(scope,r,prev,d,_un64(b)) for r,prev,d,b in original['events']]),
+        ('f73_fixture.head',('scope','revision','digest','anchor'),
+         [(scope,p.revision,p.digest,doc['anchor'])]),
+        ('f73_fixture.event',('scope','revision','previous','digest','blob'),
+         [(scope,r,prev,d,_un64(b)) for r,prev,d,b in doc['events']]),
+        ('f73_fixture.rotation',('scope','revision','digest','previous_revision',
+                                 'previous_digest','previous_anchor','blob','signature'),
+         [(scope,r,d,pr,pd,pa,_un64(b),sig) for r,d,pr,pd,pa,b,sig in doc['rotations']]),
+        ('f73_fixture.completion_guard',('scope',),[(scope,)]),
+        ('f73_fixture.lease_policy',('scope','ttl','renew_before','exposure_min'),
+         [] if doc['lease_policy'] is None else [(scope,*doc['lease_policy'])]),
+        ('f73_fixture.witness_required',('scope','binding'),[(scope,doc['binding'])]),
+        ('f75_restore.stage',('scope',),[(scope,)]),
+    )
+    return {table:_exact_table(cur,table,cols,rows) for table,cols,rows in specs}
+
+
 def audit_restored(data,v,target,store,ledger_key,public_key,reviewer_key,key,*,reviewed=False):
     if reviewed is not True or type(target) is not QuarantinedTarget or type(store) is not ColdArchiveStore:
         raise LedgerError('explicit quarantined target audit required')
@@ -128,12 +166,22 @@ def audit_restored(data,v,target,store,ledger_key,public_key,reviewer_key,key,*,
         w=SegmentedFixtureLedger(*args,**options)
     with w._tx() as cur:
         target.check(cur)
-        # Preserve lock order: stage, original base, current head.
+        # Same fixed table order as import. Prevent phantom rows and changes
+        # in every restored table until the verification transaction commits.
+        cur.execute('LOCK TABLE '+','.join(TABLES)+' IN SHARE ROW EXCLUSIVE MODE')
+        # Preserve row lock order: stage, original base, current head.
         cur.execute('SELECT revision,pin,backup_sha,checkpoint,signature,status FROM f75_restore.stage WHERE scope=%s FOR UPDATE',(v.scope,))
         row=cur.fetchone()
         if (row is None or tuple(row[:3])!=(p.revision,p.digest,sha(data))
                 or bytes(row[3])!=blob or row[4]!=sig or row[5] not in ('staged','verified')):
             raise LedgerError('restore staging identity mismatch')
+        archive=_un64(doc['archive'])
+        with store._directory() as fd:
+            actual_archive=store._read(fd,store.name(w._reader,base))
+        if actual_archive!=archive:
+            raise LedgerError('restore exact archive bytes mismatch')
+        exact_rows=_exact_restored_rows(cur,v.scope,p,doc,json.loads(archive[HEADER:]),
+                                         base,w._reader._genesis_tag())
         original,size=w._reader._replay(cur,base)
         if w._store.load(w._reader,base,reviewed=True)!=_inventory(w._reader,base,original,size):
             raise LedgerError('restored original history mismatch')
@@ -153,5 +201,9 @@ def audit_restored(data,v,target,store,ledger_key,public_key,reviewer_key,key,*,
                 segment_events=len(doc['events']),rotations=len(doc['rotations']),
                 state_tag=inv['state_tag'],pending_alerts=inv['pending_alerts'],
                 manual_records=inv['manual_records'],target=target.name,
+                settled_alerts=inv['settled_alerts'],submissions=inv['submissions'],
+                retained_quarantine=inv['retained_quarantine'],
+                unresolved=inv['unresolved'],exact_rows=exact_rows,
+                archive_sha=sha(archive),backup_sha=sha(data),
                 verified=True,quarantined=True,authorized_to_send=False,
                 authorized_to_activate=False)

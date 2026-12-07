@@ -101,6 +101,59 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(audit_restored(data,v,t,s,*self.args(),reviewed=True),result)
         print('F75_RESTORE_METRICS '+json.dumps(result,sort_keys=True),flush=True)
 
+    def test_exact_row_inventory_includes_all_nine_tables(self):
+        w,p,v,data=self.snapshot(); t,s=self.target()
+        result=self.restore(data,v,t,s)
+        rows=result['exact_rows']
+        self.assertEqual(set(rows),{
+            'f75_restore.stage','f63_candidate.head','f63_candidate.event',
+            'f73_fixture.head','f73_fixture.event','f73_fixture.rotation',
+            'f73_fixture.completion_guard','f73_fixture.lease_policy',
+            'f73_fixture.witness_required'})
+        self.assertEqual(rows['f63_candidate.event'],w._base.revision)
+        self.assertEqual(rows['f73_fixture.event'],result['segment_events'])
+        self.assertEqual(rows['f73_fixture.rotation'],result['rotations'])
+        self.assertEqual(rows['f75_restore.stage'],1)
+        self.assertEqual(len(result['archive_sha']),64)
+        self.assertEqual(len(result['backup_sha']),64)
+        self.assertFalse(result['authorized_to_send'])
+
+    def test_unrelated_original_head_blocks_exact_audit(self):
+        w,p,v,data=self.snapshot(); t,s=self.target()
+        self.restore(data,v,t,s)
+        with t.tx() as cur:
+            cur.execute("INSERT INTO f63_candidate.head(scope,revision,digest,genesis_tag) SELECT %s,revision,digest,genesis_tag FROM f63_candidate.head WHERE scope=%s",
+                        ('fixture/unexpected-original',self.scope))
+        with self.assertRaisesRegex(LedgerError,'exact row count mismatch: f63_candidate.head'):
+            audit_restored(data,v,t,s,*self.args(),reviewed=True)
+        self.assertEqual(v.current(),p)
+
+    def test_unrelated_segment_head_blocks_exact_audit(self):
+        w,p,v,data=self.snapshot(); t,s=self.target()
+        self.restore(data,v,t,s)
+        with t.tx() as cur:
+            cur.execute("INSERT INTO f73_fixture.head(scope,revision,digest,anchor) SELECT %s,revision,digest,anchor FROM f73_fixture.head WHERE scope=%s",
+                        ('fixture/unexpected-segment',self.scope))
+        with self.assertRaisesRegex(LedgerError,'exact row count mismatch: f73_fixture.head'):
+            audit_restored(data,v,t,s,*self.args(),reviewed=True)
+
+    def test_extra_staging_identity_blocks_exact_audit(self):
+        w,p,v,data=self.snapshot(); t,s=self.target()
+        self.restore(data,v,t,s)
+        with t.tx() as cur:
+            cur.execute("INSERT INTO f75_restore.stage(scope,revision,pin,backup_sha,checkpoint,signature,status) SELECT %s,revision,pin,backup_sha,checkpoint,signature,status FROM f75_restore.stage WHERE scope=%s",
+                        ('fixture/unexpected-stage',self.scope))
+        with self.assertRaisesRegex(LedgerError,'exact row count mismatch: f75_restore.stage'):
+            audit_restored(data,v,t,s,*self.args(),reviewed=True)
+
+    def test_wrong_original_genesis_blocks_exact_audit(self):
+        w,p,v,data=self.snapshot(); t,s=self.target()
+        self.restore(data,v,t,s)
+        with t.tx() as cur:
+            cur.execute("UPDATE f63_candidate.head SET genesis_tag=repeat(CASE WHEN left(genesis_tag,1)='0' THEN '1' ELSE '0' END,64) WHERE scope=%s",(self.scope,))
+        with self.assertRaisesRegex(LedgerError,'exact row content mismatch: f63_candidate.head'):
+            audit_restored(data,v,t,s,*self.args(),reviewed=True)
+
     def test_no_application_login_or_overwrite(self):
         w,p,v,data=self.snapshot(); t,s=self.target()
         self.restore(data,v,t,s)
