@@ -11,7 +11,7 @@ from global_pin_witness_fixture import GlobalPinWitness
 from automatic_backup_fixture import BackupBinding,enroll_backup,bind_backup,manifest_view
 from segmented_backup_store import BackupStore
 from segmented_backup_fixture import verify_backup,_open_bundle
-from incremental_backup_fixture import recover_full,apply_delta
+from incremental_backup_fixture import recover_full,apply_delta,make_delta
 from mandatory_witness_fixture import bind
 from segmented_restore_fixture import audit_restored
 
@@ -149,5 +149,64 @@ class IncrementalTests(unittest.TestCase):
         z=self.segment(cp); bind(z,q,fresh,reviewed=True)
         r,_=self.admit(z,q,2)
         self.assertEqual(recover_full(fresh,correct,reviewed=True)[1]['revision'],r.revision)
+
+    def test_single_statement_backup_read_exact_bytes_and_bounds(self):
+        from unittest.mock import Mock
+        from segmented_backup_fixture import MAX_BUNDLE
+        from segmented_fixture_ledger import GlobalPin
+        cp,w,p,v,b=self.auto()
+        raw=self.raw(b,p)
+        cur=Mock()
+        cur.fetchone.return_value=(sha(raw),len(raw),memoryview(raw))
+        self.assertEqual(b.store._read(cur,p),raw)
+        cur.execute.assert_called_once()
+        self.assertEqual(cur.execute.call_args.args[1],(MAX_BUNDLE,self.scope,p.revision,p.digest))
+        self.assertIn('CASE WHEN octet_length(blob)',cur.execute.call_args.args[0])
+        for row in (None,(sha(raw),MAX_BUNDLE+1,None),(sha(raw),len(raw),None),
+                    ('0'*64,len(raw),raw),(sha(raw),len(raw)+1,raw)):
+            cur.reset_mock(); cur.fetchone.return_value=row
+            with self.assertRaises(LedgerError): b.store._read(cur,p)
+            cur.execute.assert_called_once()
+        with b.store._tx() as real:
+            with self.assertRaises(LedgerError):
+                b.store._read(real,GlobalPin(p.revision,'0'*64))
+
+    def test_canonical_fast_path_matches_public_chain_and_verifies_all_links(self):
+        import incremental_backup_fixture as module
+        cp,w,p,v,b=self.auto()
+        q,_=self.admit(w,p,1)
+        r=self.turn(w,q)
+        base=self.open(b,p); d1=self.open(b,q); d2=self.open(b,r)
+        doc1=apply_delta(base,d1,sha(self.raw(b,p)))
+        doc2=apply_delta(doc1,d2,sha(self.raw(b,q)))
+        self.assertEqual(make_delta(base,doc1,sha(self.raw(b,p))),d1)
+        self.assertEqual(make_delta(doc1,doc2,sha(self.raw(b,q))),d2)
+        with patch.object(module,'_normalize',side_effect=AssertionError('redundant normalization')), \
+             patch.object(module,'_decode',wraps=module._decode) as dec, \
+             patch.object(module,'verify_document',wraps=module.verify_document) as verify:
+            full,report=recover_full(v,b,reviewed=True)
+            self.assertEqual(dec.call_count,3)
+            verify.assert_called_once()
+        self.assertEqual(_open_bundle(self.scope,r,full,self.reviewer.public_key(),b.key),doc2)
+        self.assertEqual(report['chain_depth'],2)
+
+    def test_postcommit_candidate_readback_still_rejects_corrupted_ancestor(self):
+        cp,w,p,v,b=self.auto()
+        q,_=self.admit(w,p,1)
+        def fail(*args,**kw):
+            raise OSError('backup unavailable before confirmation')
+        with patch.object(b,'save_locked',side_effect=fail):
+            with self.assertRaises(OSError): self.admit(w,q,2)
+        old,pending,config=v.evidence()
+        self.assertEqual(old,q)
+        db=admin()
+        try:
+            with db:
+                with db.cursor() as cur:
+                    cur.execute('UPDATE f75_backup.bundle SET blob=set_byte(blob,0,get_byte(blob,0)#1) WHERE scope=%s AND revision=%s',(self.scope,p.revision))
+        finally: db.close()
+        with self.assertRaisesRegex(LedgerError,'stored backup digest mismatch'):
+            v.confirm(w,pending,reviewed=True)
+        self.assertEqual(v.evidence(),(old,pending,config))
 
 if __name__=='__main__': unittest.main(verbosity=2)

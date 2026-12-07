@@ -23,11 +23,15 @@ class BackupStore:
         finally: db.close()
 
     def _read(self,cur,p):
-        cur.execute('SELECT digest,octet_length(blob) FROM f75_backup.bundle WHERE scope=%s AND revision=%s AND pin=%s',(self.v.scope,p.revision,p.digest))
+        # One statement/snapshot, with server-side payload size guard.
+        # Oversized data is never returned even if a trusted admin changes
+        # the table constraint. Preserve exact pin, length and hash checks.
+        cur.execute('SELECT digest,octet_length(blob),CASE WHEN octet_length(blob) BETWEEN 1 AND %s THEN blob ELSE NULL END FROM f75_backup.bundle WHERE scope=%s AND revision=%s AND pin=%s',
+                    (MAX_BUNDLE,self.v.scope,p.revision,p.digest))
         meta=cur.fetchone()
-        if meta is None or not 1<=meta[1]<=MAX_BUNDLE: raise LedgerError('exact backup missing or oversized')
-        cur.execute('SELECT blob FROM f75_backup.bundle WHERE scope=%s AND revision=%s AND pin=%s',(self.v.scope,p.revision,p.digest))
-        b=bytes(cur.fetchone()[0])
+        if meta is None or not 1<=meta[1]<=MAX_BUNDLE or meta[2] is None:
+            raise LedgerError('exact backup missing or oversized')
+        b=bytes(meta[2])
         if len(b)!=meta[1] or sha(b)!=meta[0]: raise LedgerError('stored backup digest mismatch')
         return b
 

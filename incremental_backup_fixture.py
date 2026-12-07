@@ -22,7 +22,11 @@ def _normalize(doc): return json.loads(canonical(doc))
 def _pin(doc): return GlobalPin(*doc['pin'])
 
 def make_delta(old,new,previous_sha):
-    old=_normalize(old); new=_normalize(new)
+    return _make_delta_normalized(_normalize(old),_normalize(new),previous_sha)
+
+def _make_delta_normalized(old,new,previous_sha):
+    # Private fast path for documents already decoded from canonical
+    # authenticated JSON or normalized from the locked primary export.
     a,b=_pin(old),_pin(new)
     if (not hex64(previous_sha) or set(old)!=set(new)
             or any(old[k]!=new[k] for k in old if k not in MUTABLE)
@@ -60,6 +64,22 @@ def apply_delta(old,delta,previous_sha):
         raise LedgerError('incremental reconstructed size exceeded')
     return new
 
+def _apply_delta_normalized(old,delta,previous_sha):
+    if (set(delta)!=DELTA_FIELDS or type(delta['version']) is not int or delta['version']!=2
+            or delta['previous']!=old['pin'] or delta['previous_sha']!=previous_sha
+            or delta['scope']!=old['scope'] or delta['config']!=old['config']
+            or (delta['event'] is None)==(delta['rotation'] is None)):
+        raise LedgerError('incremental predecessor binding mismatch')
+    new=dict(old,pin=delta['pin'],anchor=delta['anchor'],state_tag=delta['state_tag'],
+             copy_order=delta['copy_order'],events=list(old['events']),rotations=list(old['rotations']))
+    if delta['event'] is not None: new['events'].append(delta['event'])
+    else: new['rotations'].append(delta['rotation'])
+    if _make_delta_normalized(old,new,previous_sha)!=delta:
+        raise LedgerError('incremental delta content mismatch')
+    if len(canonical(new))>MAX_BUNDLE-128:
+        raise LedgerError('incremental reconstructed size exceeded')
+    return new
+
 def _decode(b,v,p,data):
     try: return _open_bundle(v.scope,p,data,b.reviewer.public_key(),b.key)
     except LedgerError: raise
@@ -67,8 +87,13 @@ def _decode(b,v,p,data):
 
 def read_chain(b,v,cur,p,config,*,candidate=False):
     """Witness row already locked. Only the candidate tip may lack manifest."""
+    full,tip,report,_=_read_chain(b,v,cur,p,config,candidate=candidate)
+    return full,tip,report
+
+def _read_chain(b,v,cur,p,config,*,candidate=False):
+    """Internal variant returns the authenticated tip document as well."""
     from automatic_backup_fixture import manifest_locked
-    chain=[]; total=0; tip=None; expected_sha=None; at=p
+    chain=[]; total=0; tip=None; tip_doc=None; expected_sha=None; at=p
     with b.store._tx() as bc:
         while True:
             data=b.store._read(bc,at)
@@ -82,7 +107,9 @@ def read_chain(b,v,cur,p,config,*,candidate=False):
             doc=_decode(b,v,at,data)
             if doc.get('pin')!=[at.revision,at.digest] or doc.get('scope')!=v.scope or doc.get('config')!=config:
                 raise LedgerError('incremental envelope identity mismatch')
-            if tip is None: tip=data
+            if tip is None:
+                tip=data
+                tip_doc=doc
             if type(doc.get('version')) is not int:
                 raise LedgerError('incremental version invalid')
             if doc['version']==1:
@@ -95,10 +122,10 @@ def read_chain(b,v,cur,p,config,*,candidate=False):
                 raise LedgerError('incremental revision gap')
             chain.append((doc,digest)); expected_sha=doc['previous_sha']; at=previous
     for delta,digest in reversed(chain):
-        full=apply_delta(full,delta,prior_sha)
+        full=_apply_delta_normalized(full,delta,prior_sha)
         prior_sha=digest
     report=verify_document(full,v,p,config,b.ledger_key,b.public_key,b.reviewer.public_key(),len(tip))
-    return full,tip,dict(report,chain_depth=len(chain),chain_bytes=total)
+    return full,tip,dict(report,chain_depth=len(chain),chain_bytes=total),tip_doc
 
 def save_incremental(b,v,cur,p,config,doc,predecessor):
     if cur is None: raise LedgerError('locked witness required for incremental backup')
@@ -106,7 +133,7 @@ def save_incremental(b,v,cur,p,config,doc,predecessor):
     prior=None
     if predecessor is not None:
         prior,prior_data,report=read_chain(b,v,cur,predecessor,config)
-        delta=make_delta(prior,doc,sha(prior_data))
+        delta=_make_delta_normalized(prior,doc,sha(prior_data))
         # Only full snapshot if depth reached or the delta is not smaller.
         envelope=delta if report['chain_depth']<MAX_DELTAS and len(canonical(delta))<len(canonical(doc)) else doc
     else: envelope=doc
@@ -122,12 +149,12 @@ def save_incremental(b,v,cur,p,config,doc,predecessor):
             data=b.store._read(bc,p)
         if b.store._read(bc,p)!=data: raise LedgerError('incremental stored bytes conflict')
     # Committed readback plus every ancestor and full replay.
-    restored,actual,report=read_chain(b,v,cur,p,config,candidate=True)
+    restored,actual,report,tip_doc=_read_chain(b,v,cur,p,config,candidate=True)
     if actual!=data or restored!=doc:
         raise LedgerError('incremental reconstructed document differs')
     # Refuse a full-to-delta or delta-to-full substitution after publication:
     # exact bytes survive lost replies, but must obey the expected chain type.
-    if _decode(b,v,p,actual)!=envelope:
+    if tip_doc!=envelope:
         raise LedgerError('incremental existing envelope differs')
     return sha(actual),len(actual)
 
