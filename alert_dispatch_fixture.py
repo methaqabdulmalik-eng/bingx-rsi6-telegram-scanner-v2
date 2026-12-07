@@ -108,6 +108,9 @@ class AlertDispatchLedger(AdmissionLedger):
                 raise LedgerError('dispatch may change only exact destination state; FIFO retained')
         return StrictReceiptLedger.append_checkpoint(self,root,expected,cmd,_fault=_fault,_prepare=_prepare,_validate=validate)
 
+class _FixtureTransportUnknown(RuntimeError):
+    """Only raised for a timeout from the injected transport itself."""
+
 class SyntheticAlertDispatch:
     """Actual sender function with fake transport. Never claims live authorization."""
     def __init__(self,checkpoint,scanner,transport,*,policy=None,synthetic_only=False):
@@ -128,6 +131,9 @@ class SyntheticAlertDispatch:
             cp.pin=cp.coordinator.append(cp.root,dict(kind=kind,epoch=cp.epoch,token=cp.token,**kw))
             cp._guard()
 
+    def _independent_timeout(self):
+        return False
+
     def dispatch_head(self):
         if not self._run_lock.acquire(blocking=False): raise LedgerError('dispatch already running')
         cp=self.cp
@@ -142,6 +148,7 @@ class SyntheticAlertDispatch:
             if [str(self.scanner.TELEGRAM_CHAT_ID),str(self.scanner.TELEGRAM_CHANNEL_ID)]!=dests:
                 raise LedgerError('scanner destination configuration mismatch')
             pending={}
+            unknown_sends={}
             def on_delivery(dest,status,*,message_id=None,retry_after=0):
                 if status=='in_flight':
                     self.policy.check(entry['snapshot'],entry['session'])
@@ -156,6 +163,13 @@ class SyntheticAlertDispatch:
                     raw=cp.verify()[1]
                     if raw['deliveries'][key]['destinations'][dest]!=dict(status='acknowledged',message_id=message_id):
                         raise LedgerError('sender callback disagrees with durable ACK')
+                elif status=='uncertain' and self._independent_timeout() and dest in unknown_sends:
+                    raw=cp.verify()[1]
+                    op=unknown_sends[dest]
+                    evidence=cp.ledger.inspect(cp.pin.ledger)
+                    if (raw['deliveries'][key]['destinations'][dest]['status']!='in_flight'
+                            or evidence['operations'].get(op,{}).get('status')!='exposed'):
+                        raise LedgerError('uncertain send evidence not confirmed')
                 else:
                     raise LedgerError('non-success requires explicit recovery')
             def _api(method,payload=None,timeout=25):
@@ -166,6 +180,10 @@ class SyntheticAlertDispatch:
                     if p!=frozen: raise LedgerError('send payload changed')
                 elif method=='editMessageText':
                     raw=cp.verify()[1]; _,_,r,_=_head(raw,manual)
+                    if self._independent_timeout() and unknown_sends:
+                        # No edit intent or effect: preserve initial receipts, partial
+                        # head remains blocked for review after the independent send.
+                        raise _FixtureTransportUnknown('optional edit deferred on partial send')
                     ident=dict(kind='edit',parent=operation_id(cp.ledger.scope,_alert_identity(key,r,dest)),destination=dest)
                     self._commit('intent',stream='alert',method=method,payload=p,identity=ident)
                     op=operation_id(cp.ledger.scope,ident)
@@ -173,7 +191,19 @@ class SyntheticAlertDispatch:
                 self._commit('expose',op=op)
                 self.policy.check(entry['snapshot'],entry['session'])
                 cp.verify()
-                response=json.loads(canonical(self.transport(method,copy.deepcopy(p))))
+                try:
+                    result=self.transport(method,copy.deepcopy(p))
+                except TimeoutError as exc:
+                    if not self._independent_timeout(): raise
+                    # Only a transport timeout is isolatable. Any storage, clock
+                    # or witness error here propagates through the fatal guard.
+                    cp.verify()
+                    evidence=cp.ledger.inspect(cp.pin.ledger)
+                    if evidence['operations'].get(op,{}).get('status')!='exposed':
+                        raise LedgerError('timeout without durable exposure') from exc
+                    if method=='sendMessage': unknown_sends[dest]=op
+                    raise _FixtureTransportUnknown('synthetic transport outcome unknown') from exc
+                response=json.loads(canonical(result))
                 receipts=_receipts(method,p,response)
                 raw=None
                 if method=='sendMessage':
@@ -184,6 +214,9 @@ class SyntheticAlertDispatch:
             def api(method,payload=None,timeout=25):
                 try:
                     return _api(method,payload,timeout)
+                except _FixtureTransportUnknown:
+                    if not self._independent_timeout(): cp._fail()
+                    raise
                 except Exception:
                     cp._fail()
                     raise
@@ -199,7 +232,8 @@ class SyntheticAlertDispatch:
             for d in dests:
                 parent=operation_id(cp.ledger.scope,_alert_identity(key,record,d))
                 edit=operation_id(cp.ledger.scope,dict(kind='edit',parent=parent,destination=d))
-                if state['operations'].get(edit,{}).get('status')!='ack':
+                status=state['operations'].get(edit,{}).get('status')
+                if status!='ack' and not (self._independent_timeout() and status=='exposed'):
                     raise LedgerError('incomplete edit evidence')
             return dict(entry_id=entry['id'],receipts={d:raw['deliveries'][key]['destinations'][d]['message_id'] for d in dests},fifo_retained=True)
         except Exception:

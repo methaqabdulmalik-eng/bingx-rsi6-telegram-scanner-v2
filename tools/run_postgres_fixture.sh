@@ -27,3 +27,4 @@ python3 -m tools.retirement_tests
 python3 -m tools.admission_tests
 python3 -m tools.alert_dispatch_tests
 python3 -m tools.settlement_tests
+python3 -m tools.independent_delivery_tests

@@ -52,6 +52,12 @@ class SettlementLedger(AlertDispatchLedger):
     def _aad(self,rev,previous):
         return canonical(['F.7c.1b.2 settlement',self.scope,rev,previous])
 
+    def _plan(self,state,manual,journal):
+        return _complete_plan(self.scope,state,manual,journal)
+
+    def _completion_operations_valid(self,state,ops):
+        return len(ops)==4 and all(state['operations'].get(op,{}).get('status')=='ack' for op in ops)
+
     def _apply_event(self,state,event,previous):
         if event.get('kind')!='complete':
             return super()._apply_event(state,event,previous)
@@ -64,8 +70,8 @@ class SettlementLedger(AlertDispatchLedger):
                 or not integer(event['entry_id'],1,MAX_ID-1)):
             raise LedgerError('valid active owner and completion evidence required')
         ops=event['operations']
-        if (not isinstance(ops,list) or len(ops)!=4 or not all(hex64(op) for op in ops)
-                or ops!=sorted(set(ops)) or any(state['operations'].get(op,{}).get('status')!='ack' for op in ops)):
+        if (not isinstance(ops,list) or not all(hex64(op) for op in ops)
+                or ops!=sorted(set(ops)) or not self._completion_operations_valid(state,ops)):
             raise LedgerError('four unique acknowledged operations required')
         completed=state.setdefault('completed',{})
         prior_ops={op for item in completed.values() for op in item['operations']}
@@ -95,7 +101,7 @@ class SettlementLedger(AlertDispatchLedger):
                 raise LedgerError('overlapping historical settlements')
             cps={n:old[n][1] for n in NAMES[::2]}
             _verify(self.scope,cps,subset)
-            eid,ops,_=_complete_plan(self.scope,cps[NAMES[0]],cps[NAMES[2]],subset)
+            eid,ops,_=self._plan(cps[NAMES[0]],cps[NAMES[2]],subset)
             if str(eid)!=entry_id or ops!=item['operations']:
                 raise LedgerError('historical settlement proof mismatch')
             retired.update(ops)
@@ -135,7 +141,7 @@ class SettlementLedger(AlertDispatchLedger):
             from postgres_ledger import PostgresLedger
             state,_=PostgresLedger._replay(self,cur,new.ledger)
             journal=self._journal(cur,state)
-            eid,ops,result=_complete_plan(self.scope,b,before[NAMES[2]][1],journal)
+            eid,ops,result=self._plan(b,before[NAMES[2]][1],journal)
             if (eid!=cmd['entry_id'] or ops!=cmd['operations']
                     or ag!=bg+1 or canonical(result)!=canonical(a)):
                 raise LedgerError('only exact terminal FIFO head may be consumed')
@@ -153,7 +159,7 @@ def complete_head(checkpoint,*,reviewed=False,synthetic_only=False):
             from state_store import latest
             manual=latest(cp.root/NAMES[2])[1]
             journal=cp.ledger.inspect(cp.pin.ledger)['operations']
-            eid,ops,result=_complete_plan(cp.ledger.scope,raw,manual,journal)
+            eid,ops,result=cp.ledger._plan(raw,manual,journal)
             cp.local.save(result)
             cp.pin=cp.coordinator.append(cp.root,dict(kind='complete',epoch=cp.epoch,token=cp.token,
                                                       entry_id=eid,operations=ops,snapshot_digest=cp.pin.digest))
